@@ -229,6 +229,9 @@ pub fn prepare(source: Vec<u8>, replacements: &Json) -> Result<TplCore, String> 
 pub fn prepare_shared(source: Arc<[u8]>, replacements: &Json) -> Result<TplCore, String> {
     let mut core = TplCore { original_bytes: source, footnote_locator: Some(opc::footnote_parts), ..Default::default() };
     core.init_docx(false)?;
+    // A damaged entry fails here, as loading the whole document does under
+    // python-docx; the loaded package and its pristine copy share the check.
+    if let Some(package) = &core.package { package.verify()?; }
     for (name, target) in [("media", &mut core.crc_to_new_media), ("embedded", &mut core.crc_to_new_embedded)] {
         if let Some(entries) = replacements[name].as_object() {
             for (key, value) in entries { target.insert(key.parse::<u32>().map_err(|e| e.to_string())?, decode_bytes(value)?); }

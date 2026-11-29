@@ -66,7 +66,9 @@ fn zip_error(py: Python<'_>, error: String) -> PyErr {
 }
 
 fn load_package(py: Python<'_>, data: Vec<u8>) -> PyResult<Package> {
-    Package::from_bytes_arc(Arc::from(data)).map_err(|error| zip_error(py, error))
+    let package = Package::from_bytes_arc(Arc::from(data)).map_err(|error| zip_error(py, error))?;
+    package.verify().map_err(|error| zip_error(py, error))?;
+    Ok(package)
 }
 
 // In a conventional ZIP, zipfile leaves the input at the end of the central
@@ -103,6 +105,7 @@ pub(crate) fn post_process(tpl: &Bound<'_, PyAny>, file: &Bound<'_, PyAny>) -> P
         let directory_end = central_directory_end(&source);
         let source: Arc<[u8]> = source.into();
         let loaded = Package::from_bytes_arc(source.clone()).map_err(|error| zip_error(py, error))?;
+        loaded.verify().map_err(|error| zip_error(py, error))?;
         let normalized = match docxtpl_core::opc::serialize_loaded(&loaded) {
             Ok(data) => data,
             Err(error) if error == "missing content types" => {

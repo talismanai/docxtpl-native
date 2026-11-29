@@ -234,10 +234,11 @@ fn normalize_path(p: &str) -> String {
 ///
 /// The payload is `Arc`-shared, so cloning a `Package` (per-render reload)
 /// is a refcount bump per entry instead of a full memcpy of every blob.
-/// Payloads of unmodified, already-compressed media entries (png/jpg/…) are
-/// kept as the raw deflate stream (`Packed`) and inflated lazily on first
-/// access: loading a media-heavy docx no longer inflates every image, and
-/// `to_bytes` raw-copies the untouched stream without inflating it either.
+/// An entry loaded from an archive keeps its compressed bytes (`Packed`)
+/// and is inflated, and checked against its CRC-32 and size, the first time
+/// it is read; clones of the package share that result. Until it is replaced,
+/// such an entry is raw-copied from the source archive at save time, read or
+/// not, without being compressed again.
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub name: String,
@@ -268,27 +269,81 @@ impl std::ops::Deref for PackedBytes {
     }
 }
 
+/// The first read of a packed entry: its bytes, or why they failed the check.
+type Unpacked = Result<std::sync::Arc<[u8]>, std::sync::Arc<str>>;
+
 #[derive(Debug, Clone)]
 enum EntryData {
     Ready(std::sync::Arc<[u8]>),
     Packed {
         raw: PackedBytes,
-        /// uncompressed size (capacity hint)
+        /// false: `raw` is the stored payload itself
+        deflated: bool,
+        /// uncompressed size and CRC-32 from the central directory
         size: usize,
-        cell: std::cell::OnceCell<std::sync::Arc<[u8]>>,
+        crc: u32,
+        /// filled on first read; shared by the clones of the package
+        cell: std::rc::Rc<std::cell::OnceCell<Unpacked>>,
     },
 }
 
-/// Inflate a raw deflate stream. Corrupt streams yield an empty payload
-/// (they can only come from a corrupt source zip; previously such a zip
-/// failed at load time instead).
-fn inflate_raw(raw: &[u8], size: usize) -> std::sync::Arc<[u8]> {
-    let mut dec = flate2::read::DeflateDecoder::new(raw);
-    let mut out = Vec::with_capacity(size);
-    if dec.read_to_end(&mut out).is_err() {
-        out.clear();
+/// Inflate (or copy) a packed payload and check its size and CRC-32.
+fn unpack(raw: &[u8], deflated: bool, size: usize, crc: u32) -> Unpacked {
+    let bytes: Vec<u8> = if deflated {
+        let mut decoder = flate2::read::DeflateDecoder::new(raw);
+        let mut out = Vec::with_capacity(size);
+        decoder.read_to_end(&mut out).map_err(|error| format!("invalid deflate stream: {error}"))?;
+        out
+    } else {
+        raw.to_vec()
+    };
+    if bytes.len() != size {
+        return Err(format!("size {} does not match the declared {size}", bytes.len()).into());
     }
-    out.into()
+    if crc32(&bytes) != crc {
+        // the zip reader's wording: "invalid ZIP part <name>: Invalid
+        // checksum" is what language bindings recognize as a bad CRC-32
+        return Err("Invalid checksum".into());
+    }
+    Ok(bytes.into())
+}
+
+/// Counts and hashes what passes through, so a payload streamed from a
+/// packed entry is checked like a read one without being kept.
+struct Checking<'w, W: Write> {
+    inner: &'w mut W,
+    hasher: Crc32,
+    len: usize,
+}
+
+impl<W: Write> Write for Checking<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        self.hasher.update(&buf[..written]);
+        self.len += written;
+        Ok(written)
+    }
+    fn flush(&mut self) -> std::io::Result<()> { self.inner.flush() }
+}
+
+/// Stream a packed payload into `writer`, failing when it does not match its
+/// declared size and CRC-32.
+fn stream_checked(raw: &[u8], deflated: bool, size: usize, crc: u32, writer: &mut impl Write) -> std::io::Result<()> {
+    let mut checking = Checking { inner: writer, hasher: Crc32::new(), len: 0 };
+    if deflated {
+        std::io::copy(&mut flate2::read::DeflateDecoder::new(raw), &mut checking)?;
+    } else {
+        checking.write_all(raw)?;
+    }
+    let Checking { hasher, len, .. } = checking;
+    if len != size {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
+            format!("size {len} does not match the declared {size}")));
+    }
+    if hasher.finalize() != crc {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid checksum"));
+    }
+    Ok(())
 }
 
 impl Entry {
@@ -299,25 +354,50 @@ impl Entry {
         }
     }
 
-    /// Recompression does not require retaining an expanded media allocation.
+    /// Recompression does not require retaining an expanded media allocation:
+    /// an entry not read yet is streamed (and checked) without being kept.
     /// Already materialized values continue to share their existing storage.
     fn write_to(&self, writer: &mut impl Write) -> std::io::Result<()> {
         match &self.data {
-            EntryData::Packed { raw, cell, .. } if cell.get().is_none() => {
-                let mut decoder = flate2::read::DeflateDecoder::new(&raw[..]);
-                std::io::copy(&mut decoder, writer).map(|_| ())
-            }
-            _ => writer.write_all(self.bytes()),
+            EntryData::Packed { raw, deflated, size, crc, cell } => match cell.get() {
+                None => stream_checked(raw, *deflated, *size, *crc, writer),
+                Some(Ok(bytes)) => writer.write_all(bytes),
+                Some(Err(error)) => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string())),
+            },
+            EntryData::Ready(bytes) => writer.write_all(bytes),
         }
     }
 
-    /// decompressed payload (inflates packed entries on first access)
-    pub fn bytes(&self) -> &[u8] {
+    /// The payload, or why it failed its CRC-32 or size check (inflates and
+    /// checks a packed entry on first access).
+    pub fn try_bytes(&self) -> Result<&[u8], String> {
         match &self.data {
-            EntryData::Ready(b) => b,
-            EntryData::Packed { raw, size, cell } => {
-                cell.get_or_init(|| inflate_raw(raw, *size)).as_ref()
+            EntryData::Ready(b) => Ok(b),
+            EntryData::Packed { raw, deflated, size, crc, cell } => {
+                match cell.get_or_init(|| unpack(raw, *deflated, *size, *crc)) {
+                    Ok(bytes) => Ok(bytes),
+                    Err(error) => Err(format!("invalid ZIP part {}: {error}", self.name)),
+                }
             }
+        }
+    }
+
+    /// decompressed payload (inflates packed entries on first access). An
+    /// entry that fails its check reads as empty, and saving the package
+    /// then fails; [`Entry::try_bytes`] reports the error instead.
+    pub fn bytes(&self) -> &[u8] {
+        self.try_bytes().unwrap_or(&[])
+    }
+
+    /// Check the entry without keeping its payload when it was not read yet.
+    fn check(&self) -> Result<(), String> {
+        match &self.data {
+            EntryData::Packed { raw, deflated, size, crc, cell } => match cell.get() {
+                None => stream_checked(raw, *deflated, *size, *crc, &mut std::io::sink())
+                    .map_err(|error| format!("invalid ZIP part {}: {error}", self.name)),
+                Some(_) => self.try_bytes().map(|_| ()),
+            },
+            EntryData::Ready(_) => Ok(()),
         }
     }
 
@@ -329,12 +409,12 @@ impl Entry {
         }
     }
 
-    /// true while the payload can be raw-copied from the source archive:
-    /// either still the untouched raw deflate stream, or any uncompressed
-    /// entry that was never modified since load
+    /// true while the payload can be raw-copied from the source archive: a
+    /// packed entry, read or not, unless reading it found it corrupt, or an
+    /// uncompressed entry that was never modified since load
     fn raw_copyable(&self) -> bool {
         match &self.data {
-            EntryData::Packed { cell, .. } => cell.get().is_none(),
+            EntryData::Packed { cell, .. } => !matches!(cell.get(), Some(Err(_))),
             EntryData::Ready(_) => self.pristine,
         }
     }
@@ -344,8 +424,11 @@ impl Entry {
     pub fn bytes_arc(&self) -> std::sync::Arc<[u8]> {
         match &self.data {
             EntryData::Ready(b) => b.clone(),
-            EntryData::Packed { raw, size, cell } => {
-                cell.get_or_init(|| inflate_raw(raw, *size)).clone()
+            EntryData::Packed { raw, deflated, size, crc, cell } => {
+                match cell.get_or_init(|| unpack(raw, *deflated, *size, *crc)) {
+                    Ok(bytes) => bytes.clone(),
+                    Err(_) => std::sync::Arc::from(&[][..]),
+                }
             }
         }
     }
@@ -357,16 +440,24 @@ impl Entry {
 
     /// replace the payload, returning the previous (materialized) bytes
     pub fn swap_bytes(&mut self, data: Vec<u8>) -> Vec<u8> {
-        self.pristine = false;
-        let old = std::mem::replace(&mut self.data, EntryData::Ready(data.into()));
-        match old {
-            EntryData::Ready(b) => b.to_vec(),
-            EntryData::Packed { raw, size, cell } => match cell.into_inner() {
-                Some(b) => b.to_vec(),
-                None => inflate_raw(&raw, size).to_vec(),
-            },
-        }
+        let old = self.bytes_arc().to_vec();
+        self.set_bytes(data);
+        old
     }
+}
+
+/// How [`Package::to_bytes_with`] writes the entries that were replaced or
+/// added (entries never replaced are raw-copied from the source archive).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Rewritten {
+    /// Deflated, except already-compressed payloads (pictures), which are
+    /// stored: what [`Package::to_bytes`] writes.
+    #[default]
+    Deflate,
+    /// Stored, uncompressed: a larger archive that costs no compression to
+    /// write and none to read, for a document the same process reads back
+    /// right away.
+    Store,
 }
 
 /// In-memory docx package
@@ -535,12 +626,23 @@ pub fn minimal_docx(body_xml: &str) -> Vec<u8> {
 }
 
 impl Package {
+    /// Load a package from the bytes of a ZIP archive. The archive is copied
+    /// once and kept, as by [`Package::from_bytes_arc`].
     pub fn from_bytes(data: &[u8]) -> Result<Package, String> {
-        Self::from_archive(data, None)
+        Self::from_bytes_arc(std::sync::Arc::from(data))
     }
 
-    /// from_bytes sharing the original zip bytes (no copy): untouched packed
-    /// media entries can be raw-copied from it at save time
+    /// Load a package sharing the bytes of a ZIP archive (no copy).
+    ///
+    /// The central directory is read now; a structural error fails here.
+    /// Deflated and stored entries keep their compressed bytes, which point
+    /// into `data`: each one is inflated, and checked against its CRC-32 and
+    /// size, the first time it is read ([`Entry::try_bytes`],
+    /// [`Package::try_get`]). An entry that fails reads as empty and makes
+    /// saving the package fail. An entry never read and never replaced is
+    /// raw-copied on save with its original compressed bytes and CRC-32,
+    /// without being checked; the reader of the output checks it.
+    /// [`Package::verify`] checks every entry at once.
     pub fn from_bytes_arc(data: std::sync::Arc<[u8]>) -> Result<Package, String> {
         let src = data.clone();
         Self::from_archive(&data, Some(src))
@@ -552,29 +654,22 @@ impl Package {
         let mut entries = Vec::with_capacity(zip.len());
         let mut index = HashMap::new();
         for i in 0..zip.len() {
-            let (name, compression, mtime, size) = {
-                let f = zip.by_index(i).map_err(|e| e.to_string())?;
+            let (name, compression, mtime, size, crc, encrypted) = {
+                let f = zip.by_index_raw(i).map_err(|e| e.to_string())?;
                 (
                     f.name().to_string(),
                     f.compression(),
                     f.last_modified(),
                     f.size() as usize,
+                    f.crc32(),
+                    f.encrypted(),
                 )
             };
-            // already-compressed media stays as the raw deflate stream until
-            // first access: loading a media-heavy docx skips inflating it
-            let lazy = compression == zip::CompressionMethod::Deflated
-                && incompressible_entry(&name);
-            let data = if lazy {
-                // A raw copy cannot detect a bad deflate stream or CRC. Verify
-                // it once while streaming into a sink, before retaining the
-                // compressed slice. This avoids allocating the expanded media.
-                {
-                    let mut decoded = zip.by_index(i).map_err(|e| e.to_string())?;
-                    std::io::copy(&mut decoded, &mut std::io::sink())
-                        .map_err(|e| format!("invalid ZIP part {name}: {e}"))?;
-                }
-                let mut f = zip.by_index_raw(i).map_err(|e| e.to_string())?;
+            let packable = !encrypted
+                && !name.ends_with('/')
+                && matches!(compression, zip::CompressionMethod::Deflated | zip::CompressionMethod::Stored);
+            let data = if packable {
+                let f = zip.by_index_raw(i).map_err(|e| e.to_string())?;
                 let shared = source.as_ref().and_then(|archive| {
                     let start = usize::try_from(f.data_start()).ok()?;
                     let len = usize::try_from(f.compressed_size()).ok()?;
@@ -586,6 +681,7 @@ impl Package {
                 let raw = match shared {
                     Some(bytes) => bytes,
                     None => {
+                        let mut f = f;
                         let mut raw = Vec::with_capacity(f.compressed_size() as usize);
                         f.read_to_end(&mut raw).map_err(|e| e.to_string())?;
                         PackedBytes::Owned(raw.into())
@@ -593,10 +689,14 @@ impl Package {
                 };
                 EntryData::Packed {
                     raw,
+                    deflated: compression == zip::CompressionMethod::Deflated,
                     size,
-                    cell: std::cell::OnceCell::new(),
+                    crc,
+                    cell: std::rc::Rc::new(std::cell::OnceCell::new()),
                 }
             } else {
+                // directories, encrypted entries and other methods: read now,
+                // through the archive reader (which checks the CRC-32)
                 let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
                 let mut buf = Vec::with_capacity(size);
                 f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
@@ -618,6 +718,42 @@ impl Package {
             rels_cache: std::cell::RefCell::new(HashMap::new()),
             source,
         })
+    }
+
+    /// Check every entry against its CRC-32 and size, as loading the whole
+    /// archive does. XML parts and relationships are inflated and kept for
+    /// later reads; other entries (pictures, fonts, embedded files) are
+    /// checked while streaming and stay compressed. The first failure is
+    /// returned.
+    pub fn verify(&self) -> Result<(), String> {
+        for entry in &self.entries {
+            let part = entry.name.ends_with(".xml") || entry.name.ends_with(".rels");
+            if part { entry.try_bytes()?; } else { entry.check()?; }
+        }
+        Ok(())
+    }
+
+    /// A member's bytes, or the error its CRC-32 or size check found.
+    pub fn try_get(&self, name: &str) -> Result<Option<&[u8]>, String> {
+        self.index.get(name).map(|&i| self.entries[i].try_bytes()).transpose()
+    }
+
+    /// Member names in archive order.
+    pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.entries.iter().map(|entry| entry.name.as_str())
+    }
+
+    /// Remove a member, keeping the order of the others. False when there
+    /// is no such member. Relationships that point at it are left as they are.
+    pub fn remove(&mut self, name: &str) -> bool {
+        let Some(position) = self.index.remove(name) else { return false };
+        self.entries.remove(position);
+        for entry in &self.entries[position..] {
+            if let Some(slot) = self.index.get_mut(&entry.name) { *slot -= 1; }
+        }
+        self.media_sha1.remove(name);
+        self.rels_cache.borrow_mut().remove(name);
+        true
     }
 
     pub fn get(&self, name: &str) -> Option<&[u8]> {
@@ -685,22 +821,31 @@ impl Package {
         self.index.contains_key(name)
     }
 
+    /// The package as a ZIP archive. Entries loaded from the source archive
+    /// and never replaced are raw-copied from it; the others are deflated,
+    /// except already-compressed payloads (pictures), which are stored.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
-        self.write_bytes(false, false)
+        self.write_bytes(false, false, Rewritten::Deflate)
+    }
+
+    /// [`Package::to_bytes`], choosing how replaced and added entries are
+    /// written. Entry contents and order do not depend on it.
+    pub fn to_bytes_with(&self, rewritten: Rewritten) -> Result<Vec<u8>, String> {
+        self.write_bytes(false, false, rewritten)
     }
 
     /// Preserve each source entry's compression when applying ZIP replacements.
     pub fn to_bytes_preserving_compression(&self) -> Result<Vec<u8>, String> {
-        self.write_bytes(true, false)
+        self.write_bytes(true, false, Rewritten::Deflate)
     }
 
     /// Serialize newly generated OPC parts with the Python writer's compression
     /// and ZIP metadata contract. Original embedded payloads remain opaque data.
     pub fn to_bytes_opc(&self) -> Result<Vec<u8>, String> {
-        crate::python_zip::normalize(self.write_bytes(false, true)?)
+        crate::python_zip::normalize(self.write_bytes(false, true, Rewritten::Deflate)?)
     }
 
-    fn write_bytes(&self, preserve_compression: bool, opc: bool) -> Result<Vec<u8>, String> {
+    fn write_bytes(&self, preserve_compression: bool, opc: bool, rewritten: Rewritten) -> Result<Vec<u8>, String> {
         // Retained compressed lengths are capacity hints, not trusted output
         // streams. In particular, a large packed media part need not reserve
         // its full expanded size just to serialize a small compressed archive.
@@ -737,7 +882,9 @@ impl Package {
                 // on them is ~0% gain for the dominant save cost
                 let method = if opc {
                     zip::CompressionMethod::Deflated
-                } else if !preserve_compression && incompressible_entry(&entry.name) {
+                } else if rewritten == Rewritten::Store
+                    || (!preserve_compression && incompressible_entry(&entry.name))
+                {
                     zip::CompressionMethod::Stored
                 } else {
                     entry.compression
@@ -754,7 +901,7 @@ impl Package {
                 writer
                     .start_file(&entry.name, options)
                     .map_err(|e| e.to_string())?;
-                entry.write_to(&mut writer).map_err(|e| e.to_string())?;
+                entry.write_to(&mut writer).map_err(|e| format!("invalid ZIP part {}: {e}", entry.name))?;
             }
             writer.finish().map_err(|e| e.to_string())?;
         }
@@ -914,22 +1061,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn corrupt_packed_media_is_rejected_before_raw_copy() {
+    fn corrupt_entries_are_found_on_first_read() {
         let valid = build_zip(&[
             ("word/media/a.png", b"test image bytes", zip::CompressionMethod::Deflated),
+            ("word/document.xml", b"<document/>", zip::CompressionMethod::Deflated),
         ]);
-        assert!(Package::from_bytes(&valid).is_ok());
+        assert!(Package::from_bytes(&valid).unwrap().verify().is_ok());
+        // flip the media entry's CRC-32 in the central directory
         let mut bad_crc = valid.clone();
         let central = bad_crc.windows(4).position(|bytes| bytes == b"PK\x01\x02").unwrap();
         bad_crc[central + 16] ^= 1;
-        assert!(Package::from_bytes(&bad_crc).is_err());
-        assert!(Package::from_bytes_arc(bad_crc.into()).is_err());
-
         let mut bad_deflate = valid;
         let name_len = u16::from_le_bytes([bad_deflate[26], bad_deflate[27]]) as usize;
         let extra_len = u16::from_le_bytes([bad_deflate[28], bad_deflate[29]]) as usize;
         bad_deflate[30 + name_len + extra_len] = 0xff; // reserved deflate block type
-        assert!(Package::from_bytes(&bad_deflate).is_err());
+        let error = Package::from_bytes(&bad_crc).unwrap().verify().unwrap_err();
+        assert_eq!(error, "invalid ZIP part word/media/a.png: Invalid checksum");
+        let error = Package::from_bytes(&bad_crc).unwrap().try_get("word/media/a.png").unwrap_err();
+        assert_eq!(error, "invalid ZIP part word/media/a.png: Invalid checksum");
+        for damaged in [bad_crc, bad_deflate] {
+            // opening reads only the central directory
+            assert!(Package::from_bytes(&damaged).unwrap().verify().is_err());
+            assert!(Package::from_bytes_arc(damaged.clone().into()).unwrap().verify().is_err());
+            let package = Package::from_bytes(&damaged).unwrap();
+            // an entry never read is raw-copied with its original CRC-32, so
+            // the reader of the output finds the damage
+            let copied = package.to_bytes().unwrap();
+            let mut archive = zip::ZipArchive::new(Cursor::new(&copied)).unwrap();
+            let mut sink = Vec::new();
+            assert!(archive.by_name("word/media/a.png").unwrap().read_to_end(&mut sink).is_err());
+            // the other entry is unaffected
+            assert_eq!(package.try_get("word/document.xml").unwrap(), Some(&b"<document/>"[..]));
+            // reading the damaged entry reports it, and saving then fails
+            let error = package.try_get("word/media/a.png").unwrap_err();
+            assert!(error.contains("word/media/a.png"), "{error}");
+            assert_eq!(package.get("word/media/a.png"), Some(&b""[..]));
+            assert!(package.to_bytes().unwrap_err().contains("word/media/a.png"));
+            // a writer that does not raw-copy checks the entries it streams
+            let unread = Package::from_bytes(&damaged).unwrap();
+            assert!(unread.to_bytes_opc().is_err());
+            // replacing the damaged entry makes the package whole again
+            let mut replaced = Package::from_bytes(&damaged).unwrap();
+            replaced.set("word/media/a.png", b"new".to_vec());
+            assert!(replaced.verify().is_ok());
+            assert!(replaced.to_bytes().is_ok());
+        }
     }
 
     #[test]
@@ -939,7 +1115,7 @@ mod tests {
             ("word/media/a.png", payload, zip::CompressionMethod::Deflated),
         ]).into();
         let shared = Package::from_bytes_arc(archive.clone()).unwrap();
-        let borrowed = Package::from_bytes(&archive).unwrap();
+        let copied = Package::from_bytes(&archive).unwrap();
         match &shared.entries[0].data {
             EntryData::Packed { raw: PackedBytes::Slice { source, range }, cell, .. } => {
                 assert!(std::sync::Arc::ptr_eq(source, &archive));
@@ -948,16 +1124,87 @@ mod tests {
             }
             _ => panic!("shared archive media must borrow its compressed range"),
         }
-        assert!(matches!(&borrowed.entries[0].data,
-            EntryData::Packed { raw: PackedBytes::Owned(_), .. }));
+        // from_bytes keeps one copy of the archive and borrows ranges of it
+        match &copied.entries[0].data {
+            EntryData::Packed { raw: PackedBytes::Slice { source, .. }, .. } =>
+                assert!(!std::sync::Arc::ptr_eq(source, &archive)),
+            _ => panic!("from_bytes must keep its own copy of the archive"),
+        }
         drop(archive);
         assert_eq!(shared.get("word/media/a.png").unwrap(), payload);
-        assert_eq!(borrowed.get("word/media/a.png").unwrap(), payload);
+        assert_eq!(copied.get("word/media/a.png").unwrap(), payload);
         let output = shared.to_bytes().unwrap();
         assert_eq!(Package::from_bytes(&output).unwrap().get("word/media/a.png").unwrap(), payload);
     }
 
+    #[test]
+    fn read_entries_stay_raw_copyable_and_clones_share_the_inflated_bytes() {
+        let source = build_zip(&[
+            ("word/document.xml", b"<document>body</document>", zip::CompressionMethod::Deflated),
+            ("word/fonts/font.odttf", &[7u8; 4096], zip::CompressionMethod::Deflated),
+            ("word/media/a.png", b"picture", zip::CompressionMethod::Stored),
+        ]);
+        let package = Package::from_bytes(&source).unwrap();
+        // reading every entry does not stop the archive from being copied as is
+        for name in ["word/document.xml", "word/fonts/font.odttf", "word/media/a.png"] {
+            assert!(package.get(name).is_some());
+        }
+        assert_eq!(package.to_bytes().unwrap(), source);
+        // a clone made after a read reuses the inflated payload
+        let clone = package.clone();
+        assert!(std::ptr::eq(clone.get("word/document.xml").unwrap(), package.get("word/document.xml").unwrap()));
+        // and a read in a clone is visible to the original
+        let fresh = Package::from_bytes(&source).unwrap();
+        let other = fresh.clone();
+        let inflated = other.get("word/fonts/font.odttf").unwrap();
+        assert!(std::ptr::eq(inflated, fresh.get("word/fonts/font.odttf").unwrap()));
+    }
 
+    #[test]
+    fn replaced_entries_are_rewritten_and_order_is_kept() {
+        let source = build_zip(&[
+            ("[Content_Types].xml", CT_XML.as_bytes(), zip::CompressionMethod::Deflated),
+            ("word/document.xml", b"<document>body</document>", zip::CompressionMethod::Deflated),
+            ("word/styles.xml", b"<styles/>", zip::CompressionMethod::Deflated),
+        ]);
+        let mut package = Package::from_bytes(&source).unwrap();
+        package.set("word/document.xml", b"<document>changed</document>".to_vec());
+        package.set("word/extra.xml", b"<extra/>".to_vec());
+        for (rewritten, method) in [(Rewritten::Deflate, zip::CompressionMethod::Deflated),
+            (Rewritten::Store, zip::CompressionMethod::Stored)] {
+            let output = package.to_bytes_with(rewritten).unwrap();
+            let mut archive = zip::ZipArchive::new(Cursor::new(&output)).unwrap();
+            let names: Vec<String> = (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().to_owned()).collect();
+            assert_eq!(names, ["[Content_Types].xml", "word/document.xml", "word/styles.xml", "word/extra.xml"]);
+            assert_eq!(archive.by_name("word/document.xml").unwrap().compression(), method);
+            assert_eq!(archive.by_name("word/extra.xml").unwrap().compression(), method);
+            // never replaced: the source's own stream
+            assert_eq!(archive.by_name("word/styles.xml").unwrap().compression(), zip::CompressionMethod::Deflated);
+            let reread = Package::from_bytes(&output).unwrap();
+            assert_eq!(reread.get("word/document.xml").unwrap(), b"<document>changed</document>");
+            assert_eq!(reread.get("word/styles.xml").unwrap(), b"<styles/>");
+        }
+        assert_eq!(package.to_bytes().unwrap(), package.to_bytes_with(Rewritten::Deflate).unwrap());
+    }
+
+    #[test]
+    fn remove_keeps_the_order_and_index_of_the_other_entries() {
+        let source = build_zip(&[
+            ("a.xml", b"<a/>", zip::CompressionMethod::Deflated),
+            ("b.xml", b"<b/>", zip::CompressionMethod::Deflated),
+            ("c.xml", b"<c/>", zip::CompressionMethod::Deflated),
+        ]);
+        let mut package = Package::from_bytes(&source).unwrap();
+        assert!(package.remove("b.xml"));
+        assert!(!package.remove("b.xml"));
+        assert_eq!(package.names().collect::<Vec<_>>(), ["a.xml", "c.xml"]);
+        assert_eq!(package.get("c.xml").unwrap(), b"<c/>");
+        package.set("c.xml", b"<c2/>".to_vec());
+        assert_eq!(package.get("c.xml").unwrap(), b"<c2/>");
+        let output = Package::from_bytes(&package.to_bytes().unwrap()).unwrap();
+        assert_eq!(output.names().collect::<Vec<_>>(), ["a.xml", "c.xml"]);
+        assert_eq!(output.get("c.xml").unwrap(), b"<c2/>");
+    }
 
     const CT_XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
         <Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\

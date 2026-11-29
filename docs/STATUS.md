@@ -23,12 +23,45 @@ every number comes from a command in [How to check](#how-to-check).
 a surviving one. Focused coverage is in `crates/docxtpl-pdf/tests/convert.rs`
 and `crates/docxtpl-markers/tests/anchors.rs`; run
 `cargo test -p docxtpl-markers -p docxtpl-pdf --release --locked`.
-The converter is pinned to release `v0.22.0-talisman.5`, which contains the
-range-link API and the picture options `PdfOptions` forwards
-(`picture_resolution`, `draft_pictures`, `picture_cache`). The committed lockfile lets CI exercise it without a local
+The converter is pinned to release `v0.22.0-talisman.6`, which contains the
+range-link API and the picture and part options `PdfOptions` forwards
+(`picture_resolution`, `draft_pictures`, `picture_cache`, `part_cache`). The committed lockfile lets CI exercise it without a local
 path override. Body/cell text, inline pictures and floating pictures are
 supported, each floating picture with its own rectangle; headers, footers,
 notes, list labels and rotated text-box geometry remain outside coverage. This feature does not claim PDF layout parity with Word.
+
+## Package reading and saving (0.4.0)
+
+A package keeps the archive it was loaded from. Its members stay compressed
+until something reads them, and saving raw-copies every member that was never
+replaced. A rendered document therefore has the same members, in the same
+order and with the same contents, as before 0.4.0. Only the ZIP container
+differs: untouched members keep the template's compressed bytes instead of
+being compressed again. `render_document_package` and the `*_in` marker
+operations let a host keep one package in memory across its steps and save
+it once. Tests: `package.rs` and `template.rs` in the engine fork,
+`crates/docxtpl-markers/tests/anchors.rs`, and the tests of
+`crates/docxtpl-wasm/src/lib.rs` and `abi.rs`.
+
+Decision: a member's CRC-32 and size are checked when it is first read, not
+when the package opens. This is what lets an unread member (an embedded font,
+a picture) skip inflation altogether. What is checked:
+- the central directory, when the package opens;
+- a member, on its first read. A damaged member reads as empty through `get`
+  and as an error through `try_get`, and the next save fails;
+- every member a non-raw-copying writer streams (`to_bytes_opc`);
+- every member, when `verify` is called.
+
+What is not checked: on a package opened in memory (`Package::from_bytes`,
+`render_document_package`, the `*_in` marker operations), a member that is
+never read and never replaced. It is raw-copied with its original bytes and
+CRC-32, so whatever reads the output finds the damage (any ZIP reader that
+checks CRCs). The entry points that take a document as bytes and render it
+(`render`/`docxtpl_render`, `render_document`, `render_subdocument`), the host
+core and the Python binding call `verify` when they open the document, so a
+damaged member fails there, as it did when every member was read at load
+(test: `byte_entry_points_reject_a_damaged_member`). The byte versions of the
+marker operations do not: they take documents the engine wrote.
 
 ## How to check
 

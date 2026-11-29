@@ -42,7 +42,10 @@ links any C library.
 A render goes through these steps, all in Rust:
 
 1. **Open the package.** `docxtplrs::package` reads the DOCX (a ZIP of XML
-   parts and media). Media stay compressed until something needs them.
+   parts and media). It reads the central directory and keeps the archive.
+   Each member stays compressed until something reads it, and is checked
+   against its CRC-32 and size on that first read. Clones of the package share
+   what was read.
 2. **Patch the tags.** Word splits `{{ name }}` across runs and wraps tags in
    markup. `docxtplrs::patch` rebuilds clean Jinja source from each part, with
    the rules of docxtpl (paragraph, row and run tags, `colspan`, `cellbg`,
@@ -57,8 +60,11 @@ A render goes through these steps, all in Rust:
 5. **Repair and compose.** `docxtplrs::recover` fixes malformed XML the way
    libxml2 recovers it, then tables are fixed and subdocuments are merged
    (styles, numbering, bookmarks).
-6. **Write the package.** Parts are written back and compressed with the
-   zlib-rs fork, whose level-6 output matches CPython's `zlib`.
+6. **Write the package.** Members that were never replaced are raw-copied
+   from the source archive, compressed bytes and CRC-32 included, whether or
+   not they were read. Replaced and new parts are compressed with the zlib-rs
+   fork, whose level-6 output matches CPython's `zlib`, or stored
+   (`Package::to_bytes_with`).
 
 `docxtpl-wasm` is the entry point for embedders on every target:
 
@@ -73,10 +79,20 @@ A render goes through these steps, all in Rust:
   `str(InlineImage)` does, that filter returns the picture's run XML and adds
   the picture to the part being rendered, so a template can test or edit the
   markup (`'pic:pic' in picture|string`, `|replace`).
+- `document::render_document_package` is the same render over a
+  `docxtplrs::package::Package` in memory, returning the rendered package.
+  A host that runs several steps over one document opens it once, renders
+  it, edits it (`docxtpl-markers` has `*_in` versions of its operations that
+  work on a package), and saves it once. `render_document` is this function
+  between `Package::from_bytes` and `to_bytes`.
 - `abi` is the WebAssembly ABI: `docxtpl_alloc`, `docxtpl_free`,
-  `docxtpl_render`, `docxtpl_render_string`, `docxtpl_output_ptr` and
-  `docxtpl_output_len`. A crate that embeds the engine adds its own exports and
-  reports results with `abi::finish`.
+  `docxtpl_render`, `docxtpl_render_string`, `docxtpl_output_ptr`,
+  `docxtpl_output_len` and `docxtpl_output_clear`. The output stays valid
+  until the next export call, which releases it when it starts, unless an
+  input points into it. A crate that embeds the engine adds its own exports
+  with `export_bytes!` and reports results with `abi::finish`;
+  `abi::envelope_owned` frames a JSON header and a body without copying the
+  body.
 
 `docxtpl-pycompat` is a toolbox for pipelines that post-process documents the
 way Python code does: an XML tree with lxml semantics (`dom`), python-docx

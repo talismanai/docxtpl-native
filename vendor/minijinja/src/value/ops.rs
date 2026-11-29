@@ -461,7 +461,14 @@ pub fn neg(val: &Value) -> Result<Value, Error> {
 
 /// Attempts a string concatenation.
 pub fn string_concat(left: Value, right: &Value) -> Value {
-    Value::from(format!("{left}{right}"))
+    // Sized from the operands that are strings, so concatenating onto a long
+    // string does not grow the buffer step by step; the text is the same as
+    // `format!("{left}{right}")`.
+    use std::fmt::Write as _;
+    let hint = left.as_str().map_or(0, str::len) + right.as_str().map_or(0, str::len);
+    let mut out = String::with_capacity(hint);
+    let _ = write!(out, "{left}{right}");
+    Value::from(out)
 }
 
 /// Implements a containment operation on values.

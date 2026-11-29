@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use docxtplrs::package::Package;
 use docxtplrs::template::{Deferred, EnvCache, HostPartScope, TplCore, deferred_token};
 use minijinja::value::{Enumerator, Object, ObjectRepr, Value};
 
@@ -176,7 +177,19 @@ fn to_value(value: &Ctx, core: &mut TplCore, pictures: &Pictures, subdocument: b
 #[derive(Debug)]
 struct Root {
     entries: Vec<(String, Value)>,
+    /// Position of each key's first entry: lookups do not scan the entries.
+    index: HashMap<String, usize>,
     self_reference: Option<String>,
+}
+
+impl Root {
+    fn new(entries: Vec<(String, Value)>, self_reference: Option<String>) -> Root {
+        let mut index = HashMap::with_capacity(entries.len());
+        for (position, (key, _)) in entries.iter().enumerate() {
+            index.entry(key.clone()).or_insert(position);
+        }
+        Root { entries, index, self_reference }
+    }
 }
 
 impl Object for Root {
@@ -184,7 +197,7 @@ impl Object for Root {
     fn get_value(self: &Arc<Self>, key: &Value) -> Option<Value> {
         let key = key.as_str()?;
         if self.self_reference.as_deref() == Some(key) { return Some(Value::from_dyn_object(self.clone())); }
-        self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+        self.index.get(key).map(|&position| self.entries[position].1.clone())
     }
     fn enumerate(self: &Arc<Self>) -> Enumerator {
         let mut keys: Vec<Value> = self.entries.iter().map(|(k, _)| Value::from(k.as_str())).collect();
@@ -212,10 +225,18 @@ fn picture_scope(pictures: Option<Pictures>) -> HostPartScope {
     }))
 }
 
-fn core_for(template: &[u8], options: &DocumentOptions) -> TplCore {
+/// The package of a DOCX passed as bytes, every member checked now: the
+/// byte entry points fail on a damaged member as a full load does, while
+/// [`render_document_package`] leaves the checks to the first reads.
+pub(crate) fn open_checked(template: &[u8]) -> Result<Package, String> {
+    let package = Package::from_bytes(template)?;
+    package.verify()?;
+    Ok(package)
+}
+
+fn configured(mut core: TplCore, options: &DocumentOptions) -> TplCore {
     // Footnotes always render (docxtpl 0.18+). docxtpl 0.17 left their tags
     // unrendered; that behavior is intentionally not offered.
-    let mut core = TplCore::new(template.to_vec());
     core.python_image_contract = options.python_numbering;
     core.python_subdoc_numbering_contract = options.python_numbering;
     core
@@ -230,13 +251,33 @@ fn install(core: &mut TplCore, env: minijinja::Environment<'static>, autoescape:
 /// Render `template` with `context` (a mapping). `configure` adds filters or
 /// globals to the environment; filters use `Pictures` to read and create
 /// pictures.
+///
+/// The same as [`render_document_package`] over the template's package,
+/// saved as a ZIP archive. Every member of `template` is checked first, so a
+/// damaged one fails here.
 pub fn render_document(
     template: &[u8],
     context: &Ctx,
     options: &DocumentOptions,
     configure: &dyn Fn(&mut minijinja::Environment<'static>, &Pictures),
 ) -> Result<Vec<u8>, String> {
-    let mut core = core_for(template, options);
+    render_document_package(open_checked(template)?, context, options, configure)?.to_bytes()
+}
+
+/// [`render_document`] over a package in memory: the template is read from
+/// `template` and the rendered document comes back as a package, with no ZIP
+/// archive written or read in between. Entries the render does not replace
+/// keep their compressed bytes, so saving the result raw-copies them. Members
+/// are checked when first read, not here: a damaged member the render never
+/// reads is copied with its original bytes and CRC-32 (call
+/// [`Package::verify`] first to fail on it instead).
+pub fn render_document_package(
+    template: Package,
+    context: &Ctx,
+    options: &DocumentOptions,
+    configure: &dyn Fn(&mut minijinja::Environment<'static>, &Pictures),
+) -> Result<Package, String> {
+    let mut core = configured(TplCore::from_package(template), options);
     let pictures = Pictures::default();
     let mut env = crate::environment(&core, options.autoescape);
     add_string_filter(&mut env, &pictures);
@@ -247,15 +288,15 @@ pub fn render_document(
     let self_reference = options.self_reference.clone();
     core.render(options.autoescape, &|core, _| {
         let entries = entries.iter().map(|(k, v)| (k.clone(), to_value(v, core, &pictures, false))).collect();
-        Ok(Value::from_object(Root { entries, self_reference: self_reference.clone() }))
+        Ok(Value::from_object(Root::new(entries, self_reference.clone())))
     })?;
-    core.save_bytes()
+    core.save_package()
 }
 
 /// Render a subdocument as docxtpl does before composing it: the default
 /// environment, and pictures of the main template undefined.
 pub fn render_subdocument(template: &[u8], context: &Ctx, options: &DocumentOptions) -> Result<Vec<u8>, String> {
-    let mut core = core_for(template, options);
+    let mut core = configured(TplCore::from_package(open_checked(template)?), options);
     core.host_part_scope = Some(picture_scope(None));
     let env = crate::environment(&core, options.autoescape);
     install(&mut core, env, options.autoescape);

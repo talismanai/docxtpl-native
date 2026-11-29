@@ -132,6 +132,8 @@ export class WasmModule {
         api.docxtpl_output_ptr(),
         api.docxtpl_output_len()
       ).slice();
+      // Release the module's copy now (modules before 0.4 lack the export).
+      api.docxtpl_output_clear?.();
       if (status !== 0) {
         throw new Error(new TextDecoder().decode(bytes));
       }

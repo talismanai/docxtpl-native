@@ -128,14 +128,14 @@
   "local_changes": {
     "src/inline_image.rs": "0e1e62c08db9aea0ec5cb400837fcf3b80382719",
     "src/subdoc.rs": "bbd88266268efe834328e6824a997f41c09a9309",
-    "src/template.rs": "8a5e80ae41b7f204d32a82e84f493ec0dc1b0acf",
+    "src/template.rs": "e54b53c2738f51680772fbb8c73b5c44c89b018b",
     "src/pybridge.rs": "62ddd1d7b00bb8d36f4a72fad9b5eb1640c5175c",
     "src/richtext.rs": "a171dcb56ddcebce2f5411244e9cd674f3ecb166",
-    "src/package.rs": "cebd3cac93992d99538cac77796a499a9127fc15",
+    "src/package.rs": "0482e07364f485dc6157bc7a4f7949dbed10a086",
     "Cargo.toml": "02cd3265106b5d86b8f5b46104cf7a03a24d51c0",
     "src/lib.rs": "287d5337735a0fcab640d6527641ca5c3a1f1985",
     "src/xmldom.rs": "315456f0170502e9d2dd285ada1d2224c33d3d8f",
-    "src/patch.rs": "74a8ce038f0638690b594953bc89cc5a77f199bf",
+    "src/patch.rs": "f8075977b51e8d7d9ba79b389b3f5a1509265e33",
     "src/doc.rs": "016491ae90a7b9cb3e59cc098d3f75c5a6c598be"
   },
   "local_files": {

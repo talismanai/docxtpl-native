@@ -163,3 +163,48 @@ fn leaves_the_document_alone_when_nothing_is_placed() {
     assert_eq!(place_relative_markers(&input, &naming(), &[elsewhere]).expect("placed"), input);
     assert_eq!(place_relative_markers(&input, &naming(), &[]).expect("placed"), input);
 }
+
+/// The in-place operations change the package exactly as the byte ones
+/// change the archive, and report whether they changed anything.
+#[test]
+fn in_place_operations_match_the_byte_operations() {
+    use docxtpl_markers::{anchor_inline_markers_in, anchor_inline_markers_or_strip, anchor_inline_markers_or_strip_in,
+        place_relative_markers_in, strip_markers_in};
+    let document_of = |package: &Package| package.get_string("word/document.xml").expect("document");
+    let document_of_bytes = |docx: &[u8]| document_of(&Package::from_bytes(docx).expect("package"));
+    let inline = document(&format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">before </w:t></w:r>{}<w:r><w:t>after</w:t></w:r></w:p>"#,
+        bookmark(1, "MARKS0")));
+    let edge = document(&format!(r#"<w:p>{}<w:r><w:t>value</w:t></w:r></w:p>"#, bookmark(1, "MARKS0")));
+    for input in [inline.clone(), edge.clone(), document(LOST_START)] {
+        for relative in [vec![], vec![lost_start(3)]] {
+            let bytes = anchor_inline_markers(&input, &naming(), &relative).expect("anchored");
+            let mut package = Package::from_bytes(&input).expect("package");
+            let markers = anchor_inline_markers_in(&mut package, &naming(), &relative).expect("anchored");
+            assert_eq!(markers, bytes.inline_markers);
+            assert_eq!(document_of(&package), document_of_bytes(&bytes.content));
+
+            let mut package = Package::from_bytes(&input).expect("package");
+            assert_eq!(anchor_inline_markers_or_strip_in(&mut package, &naming(), &relative),
+                anchor_inline_markers_or_strip(&input, &naming(), &relative).inline_markers);
+
+            let placed = place_relative_markers(&input, &naming(), &relative).expect("placed");
+            let mut package = Package::from_bytes(&input).expect("package");
+            let changed = place_relative_markers_in(&mut package, &naming(), &relative).expect("placed");
+            assert_eq!(changed, placed != input);
+            assert_eq!(document_of(&package), document_of_bytes(&placed));
+
+            let stripped = strip_markers(&input, &naming()).expect("stripped");
+            let mut package = Package::from_bytes(&input).expect("package");
+            assert_eq!(strip_markers_in(&mut package, &naming()).expect("stripped"), stripped != input);
+            assert_eq!(document_of(&package), document_of_bytes(&stripped));
+        }
+    }
+    // an unreadable document part is an error, and the package is untouched
+    let mut package = Package::from_bytes(&inline).expect("package");
+    package.remove("word/document.xml");
+    assert!(anchor_inline_markers_in(&mut package, &naming(), &[]).unwrap_err().contains("missing"));
+    assert!(place_relative_markers_in(&mut package, &naming(), &[lost_start(1)]).is_err());
+    assert!(strip_markers_in(&mut package, &naming()).is_err());
+    assert!(anchor_inline_markers_or_strip_in(&mut package, &naming(), &[]).is_empty());
+}

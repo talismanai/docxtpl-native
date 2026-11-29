@@ -751,3 +751,6 @@ Jinja semantics found by the language partition probes (tests in
   target it owns, such as a Jinja `Template` object.
 - A recursive filtered loop runs its predicate between bodies, as Jinja's
   generator does (`PushFilteredLoop` takes a recursion flag).
+- `~` (`ops::string_concat`) sizes its result from the operands that are
+  strings before writing them, instead of growing the buffer while
+  formatting. The text is the same.
