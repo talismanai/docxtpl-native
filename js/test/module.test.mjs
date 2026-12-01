@@ -19,6 +19,21 @@ test("a call hands the inputs over and returns the output", async () => {
   assert.equal(new TextDecoder().decode(result), "template");
   // Both inputs were released, whatever the export did.
   assert.equal(fake.freed.length, 2);
+  // The module's copy of the output was released once read.
+  assert.deepEqual(fake.cleared, [8]);
+});
+
+test("a module without the output release export still works", async () => {
+  const fake = fakeModule({
+    echo: ({ read, emit, args }) => {
+      emit(read(args[0], args[1]));
+      return 0;
+    },
+  });
+  delete fake.instance.exports.docxtpl_output_clear;
+  const module = new WasmModule({ instantiate: async () => fake.instance });
+  const result = await module.call("echo", bytes("old module"));
+  assert.equal(new TextDecoder().decode(result), "old module");
 });
 
 test("a call turns a reported failure into the message", async () => {

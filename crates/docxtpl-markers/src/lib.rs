@@ -184,9 +184,27 @@ fn insert_paragraph_anchor(dom: &mut Dom, paragraph: NodeId, name: &str, id: &st
 /// [`anchor_inline_markers_or_strip`].
 pub fn anchor_inline_markers(docx: &[u8], naming: &Naming, relative: &[RelativeMarker]) -> Result<Anchored, String> {
     let mut package = Package::from_bytes(docx)?;
-    let xml = package.get_string(DOCUMENT).ok_or("word/document.xml is missing")?;
+    let inline_markers = anchor_inline_markers_in(&mut package, naming, relative)?;
+    if inline_markers.is_empty() {
+        return Ok(Anchored { content: docx.to_vec(), inline_markers });
+    }
+    Ok(Anchored { content: package.to_bytes()?, inline_markers })
+}
+
+/// The document part's text, or why it cannot be read.
+fn document_xml(package: &Package) -> Result<String, String> {
+    let bytes = package.try_get(DOCUMENT)?.ok_or("word/document.xml is missing")?;
+    Ok(docxtplrs::package::decode_part(bytes))
+}
+
+/// [`anchor_inline_markers`] over a package in memory: `word/document.xml`
+/// is replaced only when a marker moved, and the in-line markers are
+/// returned. On an error the package is left as it was.
+pub fn anchor_inline_markers_in(package: &mut Package, naming: &Naming, relative: &[RelativeMarker])
+    -> Result<Vec<(String, InlineMarker)>, String> {
+    let xml = document_xml(package)?;
     if !xml.contains(&naming.marker_prefix) {
-        return Ok(Anchored { content: docx.to_vec(), inline_markers: Vec::new() });
+        return Ok(Vec::new());
     }
     if !is_strictly_parseable(&xml) {
         return Err("document.xml is not namespace-well-formed".into());
@@ -216,11 +234,10 @@ pub fn anchor_inline_markers(docx: &[u8], naming: &Naming, relative: &[RelativeM
             }));
         }
     }
-    if inline_markers.is_empty() {
-        return Ok(Anchored { content: docx.to_vec(), inline_markers });
+    if !inline_markers.is_empty() {
+        package.set(DOCUMENT, dom.serialize().into_bytes());
     }
-    package.set(DOCUMENT, dom.serialize().into_bytes());
-    Ok(Anchored { content: package.to_bytes()?, inline_markers })
+    Ok(inline_markers)
 }
 
 /// Insert each of the `relative` markers the render did not keep as a point
@@ -238,7 +255,20 @@ pub fn place_relative_markers(docx: &[u8], naming: &Naming, relative: &[Relative
         return Ok(docx.to_vec());
     }
     let mut package = Package::from_bytes(docx)?;
-    let xml = package.get_string(DOCUMENT).ok_or("word/document.xml is missing")?;
+    if !place_relative_markers_in(&mut package, naming, relative)? {
+        return Ok(docx.to_vec());
+    }
+    package.to_bytes()
+}
+
+/// [`place_relative_markers`] over a package in memory: true when a marker
+/// was placed (and `word/document.xml` replaced). On an error the package is
+/// left as it was.
+pub fn place_relative_markers_in(package: &mut Package, naming: &Naming, relative: &[RelativeMarker]) -> Result<bool, String> {
+    if relative.is_empty() {
+        return Ok(false);
+    }
+    let xml = document_xml(package)?;
     if !is_strictly_parseable(&xml) {
         return Err("document.xml is not namespace-well-formed".into());
     }
@@ -288,11 +318,10 @@ pub fn place_relative_markers(docx: &[u8], naming: &Naming, relative: &[Relative
         }
         placed = true;
     }
-    if !placed {
-        return Ok(docx.to_vec());
+    if placed {
+        package.set(DOCUMENT, dom.serialize().into_bytes());
     }
-    package.set(DOCUMENT, dom.serialize().into_bytes());
-    package.to_bytes()
+    Ok(placed)
 }
 
 /// Insert a point bookmark (`w:bookmarkStart` and `w:bookmarkEnd`) as the
@@ -369,6 +398,16 @@ pub fn anchor_inline_markers_or_strip(docx: &[u8], naming: &Naming, relative: &[
     }
 }
 
+/// [`anchor_inline_markers_or_strip`] over a package in memory: the in-line
+/// markers, or none when anchoring failed and the markers were stripped (or
+/// the package was left as it was, when stripping failed too).
+pub fn anchor_inline_markers_or_strip_in(package: &mut Package, naming: &Naming, relative: &[RelativeMarker])
+    -> Vec<(String, InlineMarker)> {
+    if let Ok(inline_markers) = anchor_inline_markers_in(package, naming, relative) { return inline_markers; }
+    let _ = strip_markers_in(package, naming);
+    Vec::new()
+}
+
 /// Escape a prefix for use inside a regular expression.
 fn escape(literal: &str) -> String {
     let mut escaped = String::with_capacity(literal.len());
@@ -384,13 +423,22 @@ fn escape(literal: &str) -> String {
 /// strict parser rejects.
 pub fn strip_markers(docx: &[u8], naming: &Naming) -> Result<Vec<u8>, String> {
     let mut package = Package::from_bytes(docx)?;
-    let xml = package.get_string(DOCUMENT).ok_or("word/document.xml is missing")?;
+    if !strip_markers_in(&mut package, naming)? {
+        return Ok(docx.to_vec());
+    }
+    package.to_bytes()
+}
+
+/// [`strip_markers`] over a package in memory: true when a marker was
+/// removed (and `word/document.xml` replaced).
+pub fn strip_markers_in(package: &mut Package, naming: &Naming) -> Result<bool, String> {
+    let xml = document_xml(package)?;
     let prefix = escape(&naming.marker_prefix);
     let starts = fancy_regex::Regex::new(&format!(
         r#"<w:bookmarkStart\b[^>]*\bw:id="(\d+)"[^>]*\bw:name="{prefix}[^"]*"[^>]*/>"#)).expect("marker id pattern");
     let mut ids: Vec<String> = starts.captures_iter(&xml).flatten()
         .filter_map(|c| c.get(1).map(|m| m.as_str().to_owned())).collect();
-    if ids.is_empty() { return Ok(docx.to_vec()); }
+    if ids.is_empty() { return Ok(false); }
     ids.sort();
     ids.dedup();
     let marker = fancy_regex::Regex::new(&format!(
@@ -400,7 +448,7 @@ pub fn strip_markers(docx: &[u8], naming: &Naming) -> Result<Vec<u8>, String> {
         r#"<w:bookmarkEnd\b[^>]*\bw:id="({})"[^>]*/>"#, ids.join("|"))).expect("marker end pattern");
     let xml = ends.replace_all(&xml, "").into_owned();
     package.set(DOCUMENT, xml.into_bytes());
-    package.to_bytes()
+    Ok(true)
 }
 
 /// Whether a strict XML parser accepts `xml`: well-formed, and every element

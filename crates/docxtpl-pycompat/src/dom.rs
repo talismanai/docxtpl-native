@@ -134,6 +134,23 @@ impl<'i> TextRuns<'i> {
     }
 }
 
+/// Descendant elements in document order, from [`Dom::iter_descendants`].
+pub struct Descendants<'d> {
+    dom: &'d Dom,
+    stack: Vec<NodeId>,
+}
+
+impl Iterator for Descendants<'_> {
+    type Item = NodeId;
+    fn next(&mut self) -> Option<NodeId> {
+        while let Some(node) = self.stack.pop() {
+            self.stack.extend(self.dom.nodes[node].children.iter().rev().copied());
+            if self.dom.is_element(node) { return Some(node); }
+        }
+        None
+    }
+}
+
 impl Dom {
     /// Parse a complete XML document.
     pub fn parse(xml: &str) -> Result<Dom, String> {
@@ -142,19 +159,23 @@ impl Dom {
         reader.reader.config_mut().trim_text(false);
         reader.reader.config_mut().check_end_names = true;
         let mut stack: Vec<NodeId> = vec![dom.root];
-        let mut scopes: Vec<Vec<(Option<String>, String)>> = vec![vec![(Some("xml".into()), XML_NS.into())]];
+        // Namespace declarations in scope, innermost last; `marks` holds the
+        // length to return to when each open element ends.
+        let mut scopes: Vec<(Option<String>, String)> = vec![(Some("xml".into()), XML_NS.into())];
+        let mut marks: Vec<usize> = Vec::new();
         loop {
             let event = reader.read_event().map_err(|error| format!("invalid XML: {error}"))?;
             match event {
                 Event::Start(ref start) | Event::Empty(ref start) => {
                     let empty = matches!(event, Event::Empty(_));
-                    let (name, attrs, scope) = Self::element_parts(start, &scopes)?;
+                    let mark = scopes.len();
+                    let (name, attrs) = Self::element_parts(start, &mut scopes)?;
                     let id = dom.push(Kind::Element { name, attrs }, *stack.last().expect("parent"));
-                    if !empty { stack.push(id); scopes.push(scope); }
+                    if empty { scopes.truncate(mark); } else { stack.push(id); marks.push(mark); }
                 }
                 Event::End(_) => {
                     stack.pop();
-                    scopes.pop();
+                    if let Some(mark) = marks.pop() { scopes.truncate(mark); }
                     if stack.is_empty() { return Err("unbalanced XML".into()); }
                 }
                 Event::Text(text) => {
@@ -186,21 +207,22 @@ impl Dom {
         Ok(dom)
     }
 
-    fn element_parts(start: &BytesStart<'_>, scopes: &[Vec<(Option<String>, String)>])
-        -> Result<(Name, Vec<Attr>, Vec<(Option<String>, String)>), String> {
+    /// The element's name and attributes; its namespace declarations are
+    /// pushed onto `scopes` (the caller truncates them when the element ends).
+    fn element_parts(start: &BytesStart<'_>, scopes: &mut Vec<(Option<String>, String)>)
+        -> Result<(Name, Vec<Attr>), String> {
         let mut raw = Vec::new();
-        let mut scope = Vec::new();
         for attribute in start.attributes() {
             let attribute = attribute.map_err(|error| format!("invalid XML attribute: {error}"))?;
             let key = attribute.key.into_inner().to_owned();
             let value = quick_xml::escape::unescape(&attribute.value)
                 .map_err(|error| format!("invalid XML attribute value: {error}"))?.into_owned();
-            if key == "xmlns" { scope.push((None, value.clone())); }
-            else if let Some(prefix) = key.strip_prefix("xmlns:") { scope.push((Some(prefix.to_owned()), value.clone())); }
+            if key == "xmlns" { scopes.push((None, value.clone())); }
+            else if let Some(prefix) = key.strip_prefix("xmlns:") { scopes.push((Some(prefix.to_owned()), value.clone())); }
             raw.push((key, value));
         }
         let lookup = |prefix: &Option<String>| -> Option<String> {
-            scope.iter().rev().chain(scopes.iter().rev().flat_map(|s| s.iter().rev()))
+            scopes.iter().rev()
                 .find(|(p, _)| p == prefix).map(|(_, uri)| uri.clone()).filter(|uri| !uri.is_empty())
         };
         let qname = start.name().into_inner().to_owned();
@@ -215,9 +237,7 @@ impl Dom {
                 else { None };
             attrs.push(Attr { name: Name { prefix, local, ns }, value });
         }
-        let mut chain: Vec<(Option<String>, String)> = scopes.last().cloned().unwrap_or_default();
-        chain.extend(scope);
-        Ok((Name { prefix, local, ns }, attrs, chain))
+        Ok((Name { prefix, local, ns }, attrs))
     }
 
     fn push(&mut self, kind: Kind, parent: NodeId) -> NodeId {
@@ -290,6 +310,16 @@ impl Dom {
 
     /// Elements of the whole document in document order (`//*`).
     pub fn all_elements(&self) -> Vec<NodeId> { self.descendants(self.root) }
+
+    /// [`Dom::descendants`] as a lazy iterator: the same elements in the same
+    /// order, without collecting them, so a search that stops early
+    /// (`.find(..)`) visits only the nodes before its match.
+    pub fn iter_descendants(&self, id: NodeId) -> Descendants<'_> {
+        Descendants { dom: self, stack: self.nodes[id].children.iter().rev().copied().collect() }
+    }
+
+    /// [`Dom::all_elements`] as a lazy iterator.
+    pub fn iter_all_elements(&self) -> Descendants<'_> { self.iter_descendants(self.root) }
 
     pub fn has_descendant_local(&self, id: NodeId, local: &str) -> bool {
         let mut stack: Vec<NodeId> = self.nodes[id].children.iter().rev().copied().collect();
@@ -539,6 +569,40 @@ mod tests {
         assert_eq!(dom.serialize_node(copy), expected);
         dom.append(root, copy);
         assert_eq!(dom.parent(copy), Some(root));
+    }
+
+    #[test]
+    fn iterators_give_the_descendant_element_sequence() {
+        let dom = Dom::parse("<root>head<a><nested/><!--c--><n2>t<deep/></n2></a><?p x?><other>text</other></root>").unwrap();
+        for node in 0..dom.nodes.len() {
+            assert_eq!(dom.iter_descendants(node).collect::<Vec<_>>(), dom.descendants(node));
+        }
+        assert_eq!(dom.iter_all_elements().collect::<Vec<_>>(), dom.all_elements());
+    }
+
+    #[test]
+    fn namespace_declarations_are_scoped_to_their_element() {
+        // a redeclared prefix applies inside its element only; an empty
+        // element's declarations do not leak to its following siblings
+        let xml = r#"<r xmlns:p="urn:outer" xmlns="urn:default"><p:a xmlns:p="urn:inner"><p:b/></p:a><p:c xmlns:q="urn:q"/><p:d/><e xmlns=""><f/></e><g/></r>"#;
+        let dom = Dom::parse(xml).unwrap();
+        let ns = |local: &str| dom.all_elements().into_iter().find(|&e| dom.is_local(e, local))
+            .and_then(|e| dom.name(e).and_then(|n| n.ns.clone()));
+        assert_eq!(ns("r").as_deref(), Some("urn:default"));
+        assert_eq!(ns("a").as_deref(), Some("urn:inner"));
+        assert_eq!(ns("b").as_deref(), Some("urn:inner"));
+        assert_eq!(ns("c").as_deref(), Some("urn:outer"));
+        assert_eq!(ns("d").as_deref(), Some("urn:outer"));
+        assert_eq!(ns("e"), None);
+        assert_eq!(ns("f"), None);
+        assert_eq!(ns("g").as_deref(), Some("urn:default"));
+        // a prefix declared on an empty sibling is not bound afterwards
+        assert!(Dom::parse(r#"<r><a xmlns:q="urn:q"/><q:b/></r>"#).is_err());
+        assert!(Dom::parse(r#"<r><a xmlns:q="urn:q"></a><q:b/></r>"#).is_err());
+        // the xml prefix is always bound
+        let dom = Dom::parse(r#"<r xml:space="preserve"/>"#).unwrap();
+        let root = dom.document_element().unwrap();
+        assert_eq!(dom.attr(root, Some(XML_NS), "space"), Some("preserve"));
     }
 
     #[test]

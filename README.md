@@ -63,8 +63,12 @@ std::fs::write("result.docx", document)?;
 
 `docxtpl_wasm::document::render_document` takes a prepared context
 (`value::Ctx`) with pictures, rich text and subdocuments, and lets you add
-filters and globals. Despite its name, `docxtpl-wasm` is the embedding API for
-every target, not only for WebAssembly.
+filters and globals. `render_document_package` does the same over a
+`docxtplrs::package::Package` held in memory, for a host that opens a
+document once, runs several steps on it and saves it once. Saving copies the
+members it never replaced from the original archive as they are. Despite its
+name, `docxtpl-wasm` is the embedding API for every target, not only for
+WebAssembly.
 
 ### WebAssembly
 
@@ -95,6 +99,7 @@ const [context, contextLength] = put(new TextEncoder().encode(JSON.stringify({ n
 const status = api.docxtpl_render(template, templateLength, context, contextLength, 1);
 // Copy the output before the next call: it is the DOCX (status 0) or a UTF-8 error message (status 1).
 const output = new Uint8Array(api.memory.buffer, api.docxtpl_output_ptr(), api.docxtpl_output_len()).slice();
+api.docxtpl_output_clear(); // optional: release the module's copy now, not at the next call
 api.docxtpl_free(template, templateLength);
 api.docxtpl_free(context, contextLength);
 ```

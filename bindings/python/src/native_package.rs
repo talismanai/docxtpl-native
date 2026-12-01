@@ -16,6 +16,9 @@ impl NativePackage {
     #[new]
     fn new(data: &[u8]) -> PyResult<Self> {
         let package = docxtplrs::package::Package::from_bytes(data).map_err(PyValueError::new_err)?;
+        // A damaged member fails here, as it did when every member was read
+        // at load time.
+        package.verify().map_err(PyValueError::new_err)?;
         Ok(Self { package })
     }
 

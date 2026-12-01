@@ -262,6 +262,7 @@ impl Hyperlinks {
     pub fn new(source: &[u8]) -> Result<Self, String> {
         let source: Arc<[u8]> = source.to_vec().into();
         let package = Package::from_bytes_arc(source.clone())?;
+        package.verify()?;
         Ok(Self { source, relationships: relationships(&package, "/word/document.xml")? })
     }
     pub fn relate(&mut self, target: &str) -> String {

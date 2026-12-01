@@ -577,6 +577,19 @@ impl TplCore {
         }
     }
 
+    /// A core over a package already in memory, as [`TplCore::new`] over its
+    /// bytes, without writing it to a ZIP archive and reading it back.
+    /// Renders and reloads start from a clone of `template` (a refcount bump
+    /// per entry); `original_bytes` stays empty, and what reads the template
+    /// reads this package instead. Save with [`TplCore::save_package`] to get
+    /// a package back, or [`TplCore::save_bytes`].
+    pub fn from_package(template: Package) -> TplCore {
+        TplCore {
+            original_package: Some(template),
+            ..Default::default()
+        }
+    }
+
     /// Register a pure-Rust template loader (template name -> source or None),
     /// enabling {% include %}/{% import %}/{% extends %} without the python
     /// feature. A loader registered through the python bindings takes
@@ -1560,7 +1573,10 @@ impl TplCore {
     /// without it a plain default-syntax environment is used.
     pub fn undeclared_variables(&mut self, context_keys: Option<HashSet<String>>, use_env: bool) -> Result<Vec<String>, String> {
         // Build on a temporary package so current state is untouched
-        let pkg = Package::from_bytes_arc(self.original_bytes.clone())?;
+        let pkg = match &self.original_package {
+            Some(template) => template.clone(),
+            None => Package::from_bytes_arc(self.original_bytes.clone())?,
+        };
         let mut xml = String::new();
         if let Some(doc) = pkg.get_string(DOCUMENT_PART) {
             xml.push_str(&patch_xml(&decode_text_entities(&doc)));
@@ -1716,6 +1732,37 @@ impl TplCore {
     }
 
     // ---------------- save ----------------
+
+    /// [`TplCore::save_bytes`] without the ZIP archive: the rendered package,
+    /// with the zip-level replacements (`crc_to_new_media`,
+    /// `crc_to_new_embedded`, `zipname_to_replace`) applied to it. The core
+    /// no longer holds a package afterwards; a later call reloads the template.
+    pub fn save_package(&mut self) -> Result<Package, String> {
+        self.flush_parts()?;
+        self.init_docx(false)?;
+        self.pre_processing()?;
+        let mut pkg = self.package.take().ok_or_else(|| "package not loaded".to_string())?;
+        self.invalidate_doc();
+        self.invalidate_parts();
+        if !self.crc_to_new_media.is_empty()
+            || !self.crc_to_new_embedded.is_empty()
+            || !self.zipname_to_replace.is_empty()
+        {
+            crate::package::rewrite_entries(&mut pkg, |entry| -> Result<_, std::convert::Infallible> {
+                Ok(if let Some(new) = self.zipname_to_replace.get(&entry.name) {
+                    Some(new.clone())
+                } else if entry.name.starts_with("word/media/") {
+                    self.crc_to_new_media.get(&crc32(entry.bytes())).cloned()
+                } else if entry.name.starts_with("word/embeddings/") {
+                    self.crc_to_new_embedded.get(&crc32(entry.bytes())).cloned()
+                } else {
+                    None
+                })
+            }).unwrap_or_else(|never| match never {});
+        }
+        self.is_saved = true;
+        Ok(pkg)
+    }
 
     pub fn save_bytes(&mut self) -> Result<Vec<u8>, String> {
         self.flush_parts()?;
@@ -5253,5 +5300,51 @@ mod bookmark_renumbering_tests {
         let xml = r#"<w:p><w:bookmarkStart w:id="2000000" w:name="a"/><w:bookmarkEnd w:id="2000000"/><w:bookmarkStart w:name="b" w:id="7"/><w:bookmarkEnd w:id="7"/></w:p>"#;
         assert_eq!(super::renumber_body_bookmarks(xml),
             r#"<w:p><w:bookmarkStart w:id="0" w:name="a"/><w:bookmarkEnd w:id="0"/><w:bookmarkStart w:name="b" w:id="1"/><w:bookmarkEnd w:id="1"/></w:p>"#);
+    }
+}
+
+#[cfg(test)]
+mod package_core_tests {
+    use super::*;
+
+    fn template() -> Vec<u8> {
+        let mut package = Package::from_bytes(&crate::package::minimal_docx(
+            "<w:p><w:r><w:t>{{ name }}</w:t></w:r></w:p>")).unwrap();
+        package.set("word/media/image1.png", b"old picture".to_vec());
+        package.to_bytes().unwrap()
+    }
+
+    fn render(mut core: TplCore) -> TplCore {
+        let context = minijinja::context! { name => "Ana" };
+        core.render(false, &|_, _| Ok(context.clone())).unwrap();
+        core
+    }
+
+    #[test]
+    fn a_core_over_a_package_saves_what_a_core_over_its_bytes_saves() {
+        let bytes = template();
+        let from_bytes = render(TplCore::new(bytes.clone())).save_bytes().unwrap();
+        let mut core = render(TplCore::from_package(Package::from_bytes(&bytes).unwrap()));
+        assert_eq!(core.save_bytes().unwrap(), from_bytes);
+        let mut core2 = render(TplCore::from_package(Package::from_bytes(&bytes).unwrap()));
+        assert_eq!(core2.save_package().unwrap().to_bytes().unwrap(), from_bytes);
+        // the template is read from the package
+        let mut fresh = TplCore::from_package(Package::from_bytes(&bytes).unwrap());
+        assert_eq!(fresh.undeclared_variables(None, false).unwrap(), ["name"]);
+        // a core saved to a package renders again from the template
+        assert_eq!(render(core2).save_bytes().unwrap(), from_bytes);
+    }
+
+    #[test]
+    fn zip_level_replacements_reach_the_saved_package() {
+        let bytes = template();
+        let setup = |mut core: TplCore| {
+            core.zipname_to_replace.insert("word/media/image1.png".into(), b"new picture".to_vec());
+            render(core)
+        };
+        let from_bytes = setup(TplCore::new(bytes.clone())).save_bytes().unwrap();
+        let package = setup(TplCore::from_package(Package::from_bytes(&bytes).unwrap())).save_package().unwrap();
+        assert_eq!(package.get("word/media/image1.png").unwrap(), b"new picture");
+        assert_eq!(package.to_bytes().unwrap(), from_bytes);
     }
 }

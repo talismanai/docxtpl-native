@@ -25,7 +25,7 @@ pub fn render(template: &[u8], context: &[u8], autoescape: bool) -> Result<Vec<u
         return Err("context must be a JSON object".to_owned());
     }
     let context = Value::from_serialize(&context);
-    let mut core = TplCore::new(template.to_vec());
+    let mut core = TplCore::from_package(document::open_checked(template)?);
     let env = environment(&core, autoescape);
     core.env_caches[usize::from(autoescape)] = Some(docxtplrs::template::EnvCache {
         autoescape, r#gen: core.env_gen, env_options: core.env_options.clone(), env, tpl_hashes: Default::default(),
@@ -60,6 +60,7 @@ pub fn render_string(source: &str, context: &serde_json::Value) -> Result<String
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn docxtpl_render(template: *const u8, template_len: usize,
     context: *const u8, context_len: usize, autoescape: u32) -> u32 {
+    let _held = abi::begin(&[(template, template_len), (context, context_len)]);
     let (template, context) = unsafe { (abi::input(template, template_len), abi::input(context, context_len)) };
     abi::finish(render(template, context, autoescape != 0))
 }
@@ -72,6 +73,7 @@ pub unsafe extern "C" fn docxtpl_render(template: *const u8, template_len: usize
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn docxtpl_render_string(source: *const u8, source_len: usize,
     context: *const u8, context_len: usize) -> u32 {
+    let _held = abi::begin(&[(source, source_len), (context, context_len)]);
     let (source, context) = unsafe { (abi::input(source, source_len), abi::input(context, context_len)) };
     let result = std::str::from_utf8(source).map_err(|error| error.to_string()).and_then(|source| {
         let context: serde_json::Value = serde_json::from_slice(context).map_err(|error| error.to_string())?;
@@ -109,6 +111,88 @@ mod tests {
         }).unwrap();
         assert_eq!(&output[..2], b"PK");
         assert_eq!(&render_subdocument(MINIMAL, &context, &options).unwrap()[..2], b"PK");
+    }
+
+    /// A render over a package in memory gives the package the byte render
+    /// writes: the same archive once saved.
+    #[test]
+    fn renders_a_package_in_memory_as_the_bytes() {
+        use crate::document::render_document_package;
+        use docxtplrs::package::{Package, Rewritten};
+        let template = docxtplrs::package::minimal_docx("<w:p><w:r><w:t>{{ name }} {{ items|join(', ') }}</w:t></w:r></w:p>");
+        let context = Ctx::Map(vec![
+            ("name".into(), Ctx::Str("Ana".into())),
+            ("items".into(), Ctx::List(vec![Ctx::Str("a".into()), Ctx::Str("b".into())])),
+        ]);
+        let options = DocumentOptions::default();
+        let bytes = render_document(&template, &context, &options, &|_, _| {}).unwrap();
+        let package = render_document_package(Package::from_bytes(&template).unwrap(), &context, &options, &|_, _| {}).unwrap();
+        assert_eq!(package.to_bytes().unwrap(), bytes);
+        assert!(package.get_string("word/document.xml").unwrap().contains("Ana a, b"));
+        // the same as the JSON render over the same core path
+        assert_eq!(super::render(&template, br#"{"name": "Ana", "items": ["a", "b"]}"#, false).unwrap(), bytes);
+        // stored rewritten entries: other container, same entries
+        let stored = Package::from_bytes(&package.to_bytes_with(Rewritten::Store).unwrap()).unwrap();
+        for name in package.names() {
+            assert_eq!(stored.get(name), package.get(name), "{name}");
+        }
+        // the template package is not changed by the render
+        let template_package = Package::from_bytes(&template).unwrap();
+        let _ = render_document_package(template_package.clone(), &context, &options, &|_, _| {}).unwrap();
+        assert!(template_package.get_string("word/document.xml").unwrap().contains("{{ name }}"));
+    }
+
+    /// The byte entry points reject a damaged member that the render never
+    /// reads, as a full load did; the package render leaves it to the reader.
+    #[test]
+    fn byte_entry_points_reject_a_damaged_member() {
+        use crate::document::render_document_package;
+        use docxtplrs::package::Package;
+        let mut package = Package::from_bytes(&docxtplrs::package::minimal_docx("<w:p><w:r><w:t>{{ name }}</w:t></w:r></w:p>")).unwrap();
+        package.set("word/fonts/unused.odttf", vec![9u8; 64]);
+        let valid = package.to_bytes().unwrap();
+        // flip the CRC-32 of the unused member in the central directory
+        let mut damaged = valid.clone();
+        let mut offset = damaged.windows(4).position(|bytes| bytes == b"PK\x01\x02").unwrap();
+        loop {
+            let name_len = u16::from_le_bytes([damaged[offset + 28], damaged[offset + 29]]) as usize;
+            let extra_len = u16::from_le_bytes([damaged[offset + 30], damaged[offset + 31]]) as usize;
+            let comment_len = u16::from_le_bytes([damaged[offset + 32], damaged[offset + 33]]) as usize;
+            if &damaged[offset + 46..offset + 46 + name_len] == b"word/fonts/unused.odttf" { damaged[offset + 16] ^= 1; break; }
+            offset += 46 + name_len + extra_len + comment_len;
+        }
+        let context = Ctx::Map(vec![("name".into(), Ctx::Str("Ana".into()))]);
+        let options = DocumentOptions::default();
+        let expected = "invalid ZIP part word/fonts/unused.odttf: Invalid checksum";
+        assert!(super::render(&valid, br#"{"name": "Ana"}"#, false).is_ok());
+        assert_eq!(super::render(&damaged, br#"{"name": "Ana"}"#, false).unwrap_err(), expected);
+        assert_eq!(render_document(&damaged, &context, &options, &|_, _| {}).unwrap_err(), expected);
+        assert_eq!(render_subdocument(&damaged, &context, &options).unwrap_err(), expected);
+        // the in-memory render checks members on first read: the unread one
+        // is copied with its original bytes, and a reader of the output fails on it
+        let rendered = render_document_package(Package::from_bytes(&damaged).unwrap(), &context, &options, &|_, _| {}).unwrap();
+        let output = rendered.to_bytes().unwrap();
+        let reread = Package::from_bytes(&output).unwrap();
+        assert_eq!(reread.try_get("word/fonts/unused.odttf").unwrap_err(), expected);
+        assert!(reread.get_string("word/document.xml").unwrap().contains("Ana"));
+    }
+
+    /// A repeated top-level key reads its first value, and `_context`-style
+    /// self references and enumeration keep the entries' order.
+    #[test]
+    fn top_level_lookup_takes_the_first_entry_of_a_key() {
+        let template = docxtplrs::package::minimal_docx(
+            "<w:p><w:r><w:t>{{ a }} {{ b ~ c }} {{ _context.a }} {{ _context|list|join(',') }}</w:t></w:r></w:p>");
+        let context = Ctx::Map(vec![
+            ("a".into(), Ctx::Str("first".into())),
+            ("b".into(), Ctx::Str("x".into())),
+            ("a".into(), Ctx::Str("second".into())),
+            ("c".into(), Ctx::Number(7.into())),
+        ]);
+        let options = DocumentOptions { self_reference: Some("_context".into()), ..Default::default() };
+        let output = render_document(&template, &context, &options, &|_, _| {}).unwrap();
+        let body = docxtplrs::package::Package::from_bytes(&output).unwrap().get_string("word/document.xml").unwrap();
+        assert!(body.contains("first x7 first a,b,a,c,_context"), "{body}");
     }
 
     /// docxtpl 0.17 leaves footnote tags unrendered; they always render here.

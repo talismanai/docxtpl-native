@@ -287,6 +287,42 @@ is used only when `fused_scan_exact` shows it equals those passes. Tests with
 expected values from Python's results are in `patch.rs`; a test that pinned
 an unclosed element being replaced was corrected against docxtpl.
 
+# Package reading and writing
+
+`Package::from_bytes` keeps one copy of the archive (as `from_bytes_arc`
+keeps the shared bytes) and every deflated or stored entry keeps its
+compressed bytes, pointing into it. An entry is inflated, and checked against
+its CRC-32 and declared size, the first time it is read; clones of the package
+share that result. Upstream inflated every entry at load and wrote every entry
+again on save. Here an entry that is never replaced is raw-copied on save,
+read or not, so its compressed bytes and CRC-32 are the source's; entry
+contents and order do not change, only the container bytes. What is checked:
+the central directory at load; an entry when it is first read
+(`Entry::try_bytes`, `Package::try_get`; `get` reads a failed entry as empty
+and the next save fails naming it); every entry streamed by a writer that does
+not raw-copy (`to_bytes_opc`); every entry on `Package::verify`. What is not:
+an entry raw-copied without ever being read reaches the output with its
+original bytes and CRC-32, and the reader of the output finds any damage. The
+byte render entry points of docxtpl-wasm, the host core and the Python
+binding call `verify` where they load a document, so a damaged entry fails
+there as before. `verify` keeps the inflated XML parts and relationships and
+streams the other entries without keeping them. `to_bytes_with(Rewritten::Store)`
+writes replaced and added entries uncompressed; `remove`, `names` and
+`try_get` are additions. Tests in `package.rs` pin the raw copies, the lazy
+checks and the shared inflation.
+
+`TplCore::from_package` renders a package already in memory and
+`TplCore::save_package` returns the rendered package with the zip-level
+replacements applied, as `save_bytes` writes it. `undeclared_variables` reads
+the core's template package when it has one. Tests in `template.rs` compare
+both with the byte path.
+
+The vMerge and hMerge passes of `patch_xml` run only when the part holds a
+`{% vm %}` or `{% hm %}` tag with any whitespace inside (`has_bare_tag`), the
+condition their regular expressions require; the previous gate (`{%` and the
+letters anywhere) let the passes scan nearly every part for nothing. The
+output does not change.
+
 # quick-xml 0.42
 
 The manifest requires quick-xml 0.42 instead of upstream's 0.36, for

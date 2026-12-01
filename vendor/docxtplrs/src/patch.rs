@@ -547,7 +547,7 @@ pub fn patch_xml(src_xml: &str) -> Cow<'_, str> {
     // add vMerge
     // use {% vm %} to make this table cell and its copies
     // be vertically merged within a {% for %}
-    if xml.contains("{%") && xml.contains("vm") {
+    if has_bare_tag(&xml, "vm") {
     pass!("vmerge", sub(
         r"(?s)<w:tc[ >](?:(?!<w:tc[ >]).)*?\{%\s*vm\s*%\}.*?</w:tc[ >]",
         |m| {
@@ -571,7 +571,7 @@ pub fn patch_xml(src_xml: &str) -> Cow<'_, str> {
     }
 
     // Use {% hm %} to make table cell become horizontally merged within a {% for %}.
-    if xml.contains("{%") && xml.contains("hm") {
+    if has_bare_tag(&xml, "hm") {
     pass!("hmerge", sub(
         r"(?s)<w:tc[ >](?:(?!<w:tc[ >]).)*?\{%\s*hm\s*%\}.*?</w:tc[ >]",
         |m| {
@@ -622,6 +622,19 @@ pub fn patch_xml(src_xml: &str) -> Cow<'_, str> {
     }
 
     xml
+}
+
+/// Whether `xml` holds a `{% name %}` tag (`\{%\s*name\s*%\}`, the only
+/// form the vMerge/hMerge passes rewrite): without one the pass is the
+/// identity, and its tempered-dot regex is a full scan of the part.
+fn has_bare_tag(xml: &str, name: &str) -> bool {
+    let bytes = xml.as_bytes();
+    memchr::memmem::find_iter(bytes, b"{%").any(|start| {
+        let rest = xml[start + 2..].trim_start_matches(|c: char| c.is_whitespace());
+        rest.strip_prefix(name)
+            .map(|rest| rest.trim_start_matches(|c: char| c.is_whitespace()))
+            .is_some_and(|rest| rest.starts_with("%}"))
+    })
 }
 
 /// replace only first occurrence
@@ -2218,6 +2231,26 @@ mod tests {
             patch_xml(xml),
             "{% if loop.first %}<w:tc><w:tcPr><w:gridSpan w:val=\"{{ 3 * loop.length }}\"/></w:tcPr><w:r><w:t xml:space=\"preserve\"></w:t></w:r></w:tc>{% endif %}"
         );
+    }
+
+    #[test]
+    fn test_patch_xml_merge_gate_matches_only_bare_tags() {
+        // the tag may carry any whitespace, as the passes' `\s*` allows
+        let xml = "<w:tc><w:tcPr></w:tcPr><w:r><w:t>{%\u{3000}vm\t%}content</w:t></w:r></w:tc>";
+        assert!(patch_xml(xml).contains("<w:vMerge "));
+        let xml = "<w:tc><w:tcPr></w:tcPr><w:r><w:t>a{%hm%}b</w:t></w:r></w:tc>";
+        assert!(patch_xml(xml).contains("<w:gridSpan "));
+        // "vm"/"hm" elsewhere (a namespace, a variable, another tag) is not a tag
+        for xml in [
+            "<w:tc xmlns:vml=\"urn:v\"><w:tcPr></w:tcPr><w:r><w:t>{% if vm %}x{% endif %}</w:t></w:r></w:tc>",
+            "<w:tc><w:tcPr></w:tcPr><w:r><w:t>{% set hm = 1 %}{{ hm }}</w:t></w:r></w:tc>",
+            "<w:tc><w:tcPr></w:tcPr><w:r><w:t>{% vmx %}</w:t></w:r></w:tc>",
+        ] {
+            let patched = patch_xml(xml);
+            assert!(!patched.contains("vMerge") && !patched.contains("gridSpan"), "{patched}");
+        }
+        assert!(has_bare_tag("{% vm %}", "vm") && has_bare_tag("x{%  vm%}", "vm"));
+        assert!(!has_bare_tag("{% vm", "vm") && !has_bare_tag("{% v m %}", "vm") && !has_bare_tag("vm %}", "vm"));
     }
 
     #[test]

@@ -275,9 +275,28 @@ fn picture_options_reach_the_converter() {
     let text = inflated(&drafted);
     assert!(text.contains("/Width 200") && text.contains("/DCTDecode"), "144 ppi JPEG");
     // The cache hands back the same picture: the same PDF.
-    let cached = draft.picture_cache(true);
+    let cached = draft.clone().picture_cache(true);
     assert_eq!(convert(&cached), drafted);
     assert_eq!(convert(&cached), drafted);
+    // So does the part cache, with or without the picture cache.
+    for options in [draft.clone().part_cache(true), cached.part_cache(true)] {
+        assert_eq!(convert(&options), drafted);
+        assert_eq!(convert(&options), drafted);
+    }
+}
+
+#[test]
+fn part_cache_keeps_the_pdf() {
+    let _fonts = FONTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    only_fixture_fonts();
+    let document = minimal_docx(&format!("{}{}{SECTION}", run(FIXTURE_FAMILY, "Title"), run(FIXTURE_FAMILY, LONG)));
+    let plain = docxtpl_pdf::docx_to_pdf(&document).expect("convert");
+    let cached = PdfOptions::new().part_cache(true);
+    for _ in 0..2 {
+        assert_eq!(docxtpl_pdf::docx_to_pdf_with(&document, &cached).expect("convert"), plain);
+    }
 }
 
 #[test]

@@ -115,6 +115,12 @@ pub struct PdfOptions {
     /// the same settings (up to 64 MiB of encoded data): converting an edited
     /// document again skips decoding, resampling and encoding them.
     pub picture_cache: bool,
+    /// Keep the parts earlier conversions in this process read (embedded
+    /// fonts, decoded, and pictures), keyed by entry name, CRC-32 and sizes,
+    /// and the font subsets they wrote: converting an edited document again
+    /// skips reading and subsetting what did not change. The PDF is the same
+    /// with it on or off.
+    pub part_cache: bool,
 }
 
 impl PdfOptions {
@@ -147,6 +153,11 @@ impl PdfOptions {
         self
     }
 
+    pub fn part_cache(mut self, on: bool) -> Self {
+        self.part_cache = on;
+        self
+    }
+
     fn converter(&self) -> docxide_pdf::ConvertOptions {
         let mut options = HOST.with_borrow(|host| host.options.clone());
         if let Some(compression) = self.compression {
@@ -158,7 +169,7 @@ impl PdfOptions {
         if let Some(ppi) = self.picture_resolution {
             options = options.picture_resolution(ppi);
         }
-        options.draft_pictures(self.draft_pictures).picture_cache(self.picture_cache)
+        options.draft_pictures(self.draft_pictures).picture_cache(self.picture_cache).part_cache(self.part_cache)
     }
 }
 

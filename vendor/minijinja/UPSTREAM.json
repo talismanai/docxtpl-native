@@ -265,7 +265,7 @@
     "src/vm/context.rs": "f0ae2d47441ae5f2233cffba7769ee5ef0b2091e",
     "src/vm/loop_object.rs": "d2bb8ffbd8bdd6574362b2a967fcf2633ebfd677",
     "src/vm/macro_object.rs": "7486593724e222a60444d9db19a3b8b2914e6fef",
-    "src/value/ops.rs": "070605406dc3b73506f1be77cbacd5b00a068276",
+    "src/value/ops.rs": "80c8261599ea18510da8a48e49c4aa95b096fb31",
     "src/vm/mod.rs": "0d773c632f7e0da27660dc0643650f6a32dfd8c4",
     "src/vm/state.rs": "2ff7bead0eccb88c0da8f3c95cd5a7cb1eca69e8",
     "src/compiler/mod.rs": "611c75f9d6e57e8a9a0141b88817820c7b77968f",

@@ -10,6 +10,77 @@ write it for someone deciding whether to upgrade.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+A host that renders, links and converts the same template again and again
+(an interactive preview) can keep the document in memory between those steps
+and save it once. Saving copies untouched entries as they are instead of
+compressing them again. Rendered documents have the same entries, in the same
+order, with the same contents; only the ZIP container bytes differ.
+
+### Added
+
+- `docxtplrs::package::Package`: `try_get` (a member's bytes, or the error
+  its check found), `verify` (check every member now), `names`, `remove`, and
+  `to_bytes_with(Rewritten::Store)`, which writes replaced and added members
+  uncompressed, for a document the same process reads back right away.
+- `docxtpl-wasm`: `document::render_document_package` renders a `Package` and
+  returns the rendered `Package`, with no ZIP written or read in between.
+  `render_document` is now that function plus `Package::from_bytes` and
+  `to_bytes`. In the engine fork, `TplCore::from_package` and
+  `TplCore::save_package` do the same for a core.
+- `docxtpl-markers`: `anchor_inline_markers_in`,
+  `anchor_inline_markers_or_strip_in`, `place_relative_markers_in` and
+  `strip_markers_in` change a `Package` in place and report what they did.
+  The byte functions are unchanged.
+- `docxtpl-pycompat`: `Dom::iter_descendants` and `Dom::iter_all_elements`,
+  lazy versions of `descendants` and `all_elements` for a search that stops
+  at its first match.
+- `docxtpl-pdf`: `PdfOptions::part_cache`. The converter keeps the parts
+  earlier conversions in the process read (decoded embedded fonts, pictures)
+  and the font subsets they wrote. It is off by default, and the PDF is the
+  same with it on or off.
+- WebAssembly ABI: `docxtpl_output_clear` releases the output once the host
+  has copied it, and `abi::envelope_owned` frames a body without copying it
+  into a second buffer. `@docxtpl/wasm` calls `docxtpl_output_clear` after
+  reading each result, when the module exports it.
+
+### Changed
+
+- `Package::from_bytes` keeps one copy of the archive (as `from_bytes_arc`
+  does with the shared bytes), and every deflated or stored member keeps its
+  compressed bytes until it is read. Saving raw-copies every member that was
+  never replaced, read or not, with its original compressed bytes and CRC-32.
+  Before, every saved member was compressed again at level 6. A render of a
+  12 MB template with 11 MB of embedded fonts saved its archive several times
+  per render, each time compressing again what the template already held.
+- A member is checked against its CRC-32 and size when it is first read, not
+  when the package is opened. Opening fails only on a damaged central
+  directory. A damaged member reads as empty through `get`, fails through
+  `try_get`, and makes the next save fail. A member that is never read is
+  copied unchecked, and the reader of the output detects the damage. The
+  byte entry points that render a document (`render` and `docxtpl_render`,
+  `render_document`, `render_subdocument`), the host core and the Python
+  binding still check every member when they open a document, so they fail
+  where they did before; only the in-memory API defers the checks.
+- WebAssembly ABI: every export releases the previous output when it starts,
+  instead of holding it until it returns. An input that points into the
+  previous output keeps it until the call returns, so a host can still pass a
+  result straight back.
+- Faster rendering, with the same output. A parsed XML tree no longer copies
+  every namespace declaration in scope into each element. `patch_xml` runs its
+  vMerge/hMerge passes only on parts that contain a `{% vm %}` or `{% hm %}`
+  tag. `~` sizes its result before writing it. Top-level context names are
+  found through an index instead of a scan.
+- Update the PDF converter to docxide-pdf `v0.22.0-talisman.6`, which adds
+  the part cache. `docxtpl-pdf` 0.4.0 requires that release
+  (`PdfOptions::part_cache` forwards to it) and does not build against
+  `v0.22.0-talisman.5`. Embedded fonts whose font key is a real GUID are now
+  de-obfuscated with that key, as ECMA-376 specifies, and a font that cannot
+  be subset is no longer embedded whole under subset glyph ids. PDFs of
+  documents that embed obfuscated fonts change: their text now reads
+  correctly. Other PDFs do not change.
+
 ## [0.3.5] - 2026-11-28
 
 ### Fixed
