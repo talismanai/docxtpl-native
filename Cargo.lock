@@ -306,8 +306,8 @@ dependencies = [
 
 [[package]]
 name = "docxide-pdf"
-version = "0.22.0-talisman.5"
-source = "git+https://github.com/talismanai/docxide-pdf?tag=v0.22.0-talisman.5#5433630d69c0540acf10cd6e98f14e3861b21a00"
+version = "0.22.0-talisman.6"
+source = "git+https://github.com/talismanai/docxide-pdf?tag=v0.22.0-talisman.6#098e48f1a106b2cc284e4cfe306ce3d5849a2dcd"
 dependencies = [
  "image",
  "log",
