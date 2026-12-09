@@ -10,6 +10,8 @@ write it for someone deciding whether to upgrade.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
 ### Changed
 
 - Update the PDF converter to docxide-pdf `v0.23.0-talisman.1`, upstream
