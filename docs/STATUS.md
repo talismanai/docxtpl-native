@@ -23,7 +23,7 @@ every number comes from a command in [How to check](#how-to-check).
 a surviving one. Focused coverage is in `crates/docxtpl-pdf/tests/convert.rs`
 and `crates/docxtpl-markers/tests/anchors.rs`; run
 `cargo test -p docxtpl-markers -p docxtpl-pdf --release --locked`.
-The converter is pinned to release `v0.22.0-talisman.6`, which contains the
+The converter is pinned to release `v0.23.0-talisman.1`, which contains the
 range-link API and the picture and part options `PdfOptions` forwards
 (`picture_resolution`, `draft_pictures`, `picture_cache`, `part_cache`). The committed lockfile lets CI exercise it without a local
 path override. Body/cell text, inline pictures and floating pictures are
