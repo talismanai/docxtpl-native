@@ -10,6 +10,18 @@ write it for someone deciding whether to upgrade.
 
 ## [Unreleased]
 
+### Changed
+
+- Update the PDF converter to docxide-pdf `v0.23.0-talisman.1`, upstream
+  0.23.0 with the same fork options as `v0.22.0-talisman.6` (range links,
+  picture resolution, draft pictures, picture cache, part cache). PDFs change
+  where upstream's rendering changed: tables split across pages (repeated
+  header rows, outer borders at the break, double and thick-thin borders),
+  DrawingML colours and gradients, glow, soft-edge and reflection effects,
+  highlights, standard ligatures, short-form fields and simple PAGE and
+  NUMPAGES fields. JPEG pictures are re-encoded on up to four threads where
+  threads are available. `PdfOptions` is unchanged.
+
 ## [0.4.0] - 2026-11-29
 
 A host that renders, links and converts the same template again and again
