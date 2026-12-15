@@ -315,8 +315,8 @@ dependencies = [
 
 [[package]]
 name = "docxide-pdf"
-version = "0.23.0-talisman.1"
-source = "git+https://github.com/talismanai/docxide-pdf?tag=v0.23.0-talisman.1#0bcc923241b026f3fc4d1dd105a1a525e1f9a2f2"
+version = "0.23.0-talisman.2"
+source = "git+https://github.com/talismanai/docxide-pdf?tag=v0.23.0-talisman.2#1c89bfe796fd1cba22ca43e991f1a71104a52bbf"
 dependencies = [
  "fast_image_resize",
  "image",
