@@ -10,6 +10,14 @@ write it for someone deciding whether to upgrade.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Tools for the people who write templates: infer the data a template reads,
+compare two versions of a template, and check a template and the documents it
+renders. Jinja errors say what to fix, no-break spaces typed inside tags work,
+and converting a document whose comments hold accented words no longer panics.
+Templates that rendered before render the same documents.
+
 ### Added
 
 - `docxtpl-diff`: compares two versions of a DOCX template and returns a
