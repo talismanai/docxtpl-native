@@ -10,6 +10,12 @@ write it for someone deciding whether to upgrade.
 
 ## [Unreleased]
 
+### Fixed
+
+- Unicode spaces inside a tag, such as the no-break space word processors
+  type (U+00A0 between `{%` and `if`), separate tokens as in Jinja instead of failing
+  with "unexpected character". Template text and string literals keep them.
+
 ## [0.5.0] - 2026-12-09
 
 ### Changed
