@@ -417,7 +417,7 @@ impl<'s> Tokenizer<'s> {
     }
 
     #[inline]
-    fn syntax_error(&mut self, msg: &'static str) -> Error {
+    fn syntax_error(&mut self, msg: impl Into<std::borrow::Cow<'static, str>>) -> Error {
         let mut span = self.span(self.loc());
         if span.start_col == span.end_col {
             span.end_col += 1;
@@ -676,7 +676,11 @@ impl<'s> Tokenizer<'s> {
                     Ok(ControlFlow::Continue(()))
                 } else {
                     self.advance(self.rest_bytes().len());
-                    Err(self.syntax_error("unexpected end of comment"))
+                    let msg = format!(
+                        "unexpected end of input, expected `{}` to close the comment",
+                        self.comment_end()
+                    );
+                    Err(self.syntax_error(msg))
                 }
             }
             StartMarker::Variable => {
@@ -765,7 +769,12 @@ impl<'s> Tokenizer<'s> {
             }
         }
         self.advance(self.rest_bytes().len());
-        Err(self.syntax_error("unexpected end of raw block"))
+        let msg = format!(
+            "unexpected end of input, expected `{} endraw {}` to close the raw block",
+            self.block_start(),
+            self.block_end()
+        );
+        Err(self.syntax_error(msg))
     }
 
     fn tokenize_block_or_var(

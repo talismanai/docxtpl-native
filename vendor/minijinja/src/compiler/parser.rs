@@ -16,10 +16,64 @@ const RESERVED_NAMES: [&str; 8] = [
 ];
 
 fn unexpected<D: fmt::Display>(unexpected: D, expected: &str) -> Error {
+    let unexpected = unexpected.to_string();
+    // The two operators people swap.
+    let hint = match (unexpected.as_str(), expected) {
+        ("`==`", "assignment operator") => " (use `=` to assign)",
+        ("`=`", _) => " (use `==` to compare)",
+        _ => "",
+    };
     Error::new(
         ErrorKind::SyntaxError,
-        format!("unexpected {unexpected}, expected {expected}"),
+        format!("unexpected {unexpected}, expected {expected}{hint}"),
     )
+}
+
+/// The statements this parser knows, for suggestions.
+const STATEMENTS: [&str; 30] = [
+    "for", "endfor", "if", "elif", "else", "endif", "with", "endwith", "set", "endset",
+    "autoescape", "endautoescape", "filter", "endfilter", "block", "endblock", "extends",
+    "include", "import", "from", "macro", "endmacro", "call", "endcall", "do", "break",
+    "continue", "raw", "endraw", "trans",
+];
+
+/// Statements that open a block closed by `end` + their name.
+const BLOCK_STATEMENTS: [&str; 9] = [
+    "for", "if", "with", "set", "autoescape", "filter", "block", "macro", "call",
+];
+
+/// The closest of `candidates` to `name`, when it is one or two edits away.
+pub(crate) fn suggest<'c>(name: &str, candidates: impl IntoIterator<Item = &'c str>) -> Option<&'c str> {
+    fn distance(a: &str, b: &str) -> usize {
+        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+        let mut previous: Vec<usize> = (0..=b.len()).collect();
+        let mut before_previous = previous.clone();
+        for i in 1..=a.len() {
+            let mut current = vec![i; b.len() + 1];
+            for j in 1..=b.len() {
+                let cost = usize::from(a[i - 1] != b[j - 1]);
+                current[j] = (previous[j] + 1).min(current[j - 1] + 1).min(previous[j - 1] + cost);
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    current[j] = current[j].min(before_previous[j - 2] + 1);
+                }
+            }
+            before_previous = std::mem::replace(&mut previous, current);
+        }
+        previous[b.len()]
+    }
+    let limit = if name.chars().count() > 5 { 2 } else { 1 };
+    candidates
+        .into_iter()
+        .map(|candidate| (distance(name, candidate), candidate))
+        .filter(|(d, _)| *d > 0 && *d <= limit)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, candidate)| candidate)
+}
+
+/// A block whose end tag the parser is waiting for.
+struct OpenBlock<'a> {
+    keyword: &'a str,
+    line: u16,
 }
 
 fn unexpected_eof(expected: &str) -> Error {
@@ -182,6 +236,8 @@ struct Parser<'a> {
     in_loop: bool,
     #[allow(unused)]
     blocks: BTreeSet<&'a str>,
+    /// The blocks being parsed, innermost last, for errors that name them.
+    open_blocks: Vec<OpenBlock<'a>>,
     depth: usize,
 }
 
@@ -260,6 +316,7 @@ impl<'a> Parser<'a> {
             stream: TokenStream::new(source, filename, in_expr, syntax_config, whitespace_config),
             in_loop: false,
             blocks: BTreeSet::new(),
+            open_blocks: Vec::new(),
             depth: 0,
         }
     }
@@ -795,7 +852,7 @@ impl<'a> Parser<'a> {
             Token::ParenOpen => self.parse_tuple_or_expression(span),
             Token::BracketOpen => self.parse_list_expr(span),
             Token::BraceOpen => self.parse_map_expr(span),
-            token => syntax_error!("unexpected {}", token),
+            token => Err(unexpected(token, "an expression")),
         }
     }
 
@@ -888,7 +945,49 @@ impl<'a> Parser<'a> {
 
     fn parse_stmt_unprotected(&mut self) -> Result<ast::Stmt<'a>, Error> {
         let (token, span) = expect_token!(self, "block keyword");
+        let opens = match token {
+            Token::Ident(keyword) if BLOCK_STATEMENTS.contains(&keyword) => {
+                self.open_blocks.push(OpenBlock { keyword, line: span.start_line });
+                true
+            }
+            _ => false,
+        };
+        let rv = self.parse_stmt_keyword(token, span);
+        if opens {
+            self.open_blocks.pop();
+        }
+        rv
+    }
 
+    /// What is wrong with a statement name that is not known here: an end
+    /// tag or branch that belongs to no open block or to another one, or a
+    /// misspelled statement.
+    fn unknown_statement(&self, name: &str) -> Error {
+        let innermost = self.open_blocks.last();
+        let closes = name.strip_prefix("end").filter(|block| BLOCK_STATEMENTS.contains(block));
+        let msg = match (closes, name, innermost) {
+            (Some(_), _, Some(open)) | (None, "else" | "elif", Some(open)) => {
+                let after_else = matches!(name, "else" | "elif") && matches!(open.keyword, "if" | "for");
+                format!(
+                    "unexpected `{name}`{}, expected `end{}` to close the `{}` block from line {}",
+                    if after_else { " after `else`" } else { "" },
+                    open.keyword,
+                    open.keyword,
+                    open.line
+                )
+            }
+            (Some(block), _, None) => format!("unexpected `{name}`: no `{block}` block is open"),
+            (None, "else", None) => "unexpected `else` outside of an `if` or `for` block".to_string(),
+            (None, "elif", None) => "unexpected `elif` outside of an `if` block".to_string(),
+            _ => match suggest(name, STATEMENTS) {
+                Some(close) => format!("unknown statement `{name}` (did you mean `{close}`?)"),
+                None => format!("unknown statement `{name}`"),
+            },
+        };
+        syntax_error(Cow::Owned(msg))
+    }
+
+    fn parse_stmt_keyword(&mut self, token: Token<'a>, span: Span) -> Result<ast::Stmt<'a>, Error> {
         macro_rules! respan {
             ($expr:expr) => {
                 Spanned::new($expr, self.stream.expand_span(span))
@@ -939,7 +1038,7 @@ impl<'a> Parser<'a> {
                 ast::Stmt::Break(respan!(ast::Break))
             }
             "do" => ast::Stmt::Do(respan!(ok!(self.parse_do()))),
-            name => syntax_error!("unknown statement {}", name),
+            name => return Err(self.unknown_statement(name)),
         })
     }
 
@@ -1041,6 +1140,9 @@ impl<'a> Parser<'a> {
             ok!(self.subparse(&|tok| matches!(tok, Token::Ident("endif" | "else" | "elif"))));
         let false_body = match ok!(self.stream.next()) {
             Some((Token::Ident("else"), _)) => {
+                if matches_token!(self, Token::Ident("if")) {
+                    syntax_error!("unexpected `if` after `else` (write `elif` for another condition)");
+                }
                 expect_token!(self, Token::BlockEnd, "end of block");
                 let rv = ok!(self.subparse(&|tok| matches!(tok, Token::Ident("endif"))));
                 ok!(self.stream.next());
@@ -1418,6 +1520,15 @@ impl<'a> Parser<'a> {
                 _ => unreachable!("lexer produced garbage"),
             }
         }
+        // The input ended inside a block.
+        if let Some(open) = self.open_blocks.last() {
+            syntax_error!(
+                "unexpected end of input, expected `end{}` to close the `{}` block from line {}",
+                open.keyword,
+                open.keyword,
+                open.line
+            );
+        }
         Ok(rv)
     }
 
@@ -1483,5 +1594,66 @@ mod jinja_grammar_inventory {
                        "{% block a %}{% block a %}{% endblock %}{% endblock %}"] {
             assert!(!parses(source), "{source}");
         }
+    }
+}
+
+/// Syntax errors name the block that is open, the tag that would close it,
+/// the statement a misspelled one is probably meant to be, and the operator
+/// people use in place of another.
+#[cfg(test)]
+mod error_messages {
+    fn error(source: &str) -> String {
+        match super::parse(source, "<string>", Default::default(), Default::default()) {
+            Ok(_) => panic!("{source} parses"),
+            Err(err) => err.detail().unwrap().to_owned(),
+        }
+    }
+
+    #[test]
+    fn open_blocks_and_their_ends() {
+        let cases = [
+            ("{% if x %}a", "unexpected end of input, expected `endif` to close the `if` block from line 1"),
+            ("{% if x %}\n{% for y in z %}\na", "unexpected end of input, expected `endfor` to close the `for` block from line 2"),
+            ("{% if x %}a{% endfor %}", "unexpected `endfor`, expected `endif` to close the `if` block from line 1"),
+            ("{% endif %}", "unexpected `endif`: no `if` block is open"),
+            ("{% if x %}{% endif %}{% endif %}", "unexpected `endif`: no `if` block is open"),
+            ("{% if x %}a{% else %}b{% elif y %}c{% endif %}", "unexpected `elif` after `else`, expected `endif` to close the `if` block from line 1"),
+            ("{% for x in y %}a{% else %}b{% else %}{% endfor %}", "unexpected `else` after `else`, expected `endfor` to close the `for` block from line 1"),
+            ("{% with a = 1 %}{% else %}{% endwith %}", "unexpected `else`, expected `endwith` to close the `with` block from line 1"),
+            ("{% else %}", "unexpected `else` outside of an `if` or `for` block"),
+            ("{% elif x %}", "unexpected `elif` outside of an `if` block"),
+            ("{% set x %}a", "unexpected end of input, expected `endset` to close the `set` block from line 1"),
+        ];
+        for (source, message) in cases {
+            assert_eq!(error(source), message, "{source}");
+        }
+    }
+
+    #[test]
+    fn misspelled_statements_and_swapped_operators() {
+        let cases = [
+            ("{% endfi %}", "unknown statement `endfi` (did you mean `endif`?)"),
+            ("{% fro x in y %}{% endfor %}", "unknown statement `fro` (did you mean `for`?)"),
+            ("{% frobnicate %}", "unknown statement `frobnicate`"),
+            ("{% if x %}a{% else if y %}b{% endif %}", "unexpected `if` after `else` (write `elif` for another condition)"),
+            ("{% if x = 1 %}{% endif %}", "unexpected `=`, expected end of block (use `==` to compare)"),
+            ("{% set x == 1 %}", "unexpected `==`, expected assignment operator (use `=` to assign)"),
+            ("{{ f(, 1) }}", "unexpected `,`, expected an expression"),
+            ("{{ }}", "unexpected end of variable block, expected an expression"),
+            ("{# open", "unexpected end of input, expected `#}` to close the comment"),
+            ("{% raw %}x", "unexpected end of input, expected `{% endraw %}` to close the raw block"),
+        ];
+        for (source, message) in cases {
+            assert_eq!(error(source), message, "{source}");
+        }
+    }
+
+    #[test]
+    fn suggestions_stay_close() {
+        assert_eq!(super::suggest("lenght", ["length", "lower"]), Some("length"));
+        assert_eq!(super::suggest("uper", ["upper", "lower"]), Some("upper"));
+        assert_eq!(super::suggest("x", ["y", "if"]), Some("y"));
+        assert_eq!(super::suggest("abc", ["xyz", "length"]), None);
+        assert_eq!(super::suggest("if", ["if"]), None);
     }
 }

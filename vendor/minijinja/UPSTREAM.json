@@ -250,8 +250,8 @@
     "src/compiler/codegen.rs": "caefa209d3570d8cf68a245d2585d7f487bc3b82",
     "src/compiler/instructions.rs": "e8a8cf413d6d947c29e128331b275f9b57d1583d",
     "src/compiler/meta.rs": "26f861e6b534fdbe531d3acb8852e2aa35f2d60d",
-    "src/compiler/parser.rs": "e56637a2cd766223c2baae71025acc4c9245f788",
-    "src/environment.rs": "547300c5bb30b6bb2e5d111ef9e9518d0ab0505f",
+    "src/compiler/parser.rs": "eed0bc0515374e371ce43847b1e811d81b1805f5",
+    "src/environment.rs": "ced0e0fd9b7d7ac907392f41b6338e8d8c68a089",
     "src/expression.rs": "dbd5de7a412d90aef0adb1931dd2fb7022317374",
     "src/lib.rs": "c4c274d4e51db42d1e58e000539046bbb03e09f6",
     "src/loader.rs": "1e3b9f3897a38063ff190c23dec98d102ffb37a2",
@@ -264,13 +264,13 @@
     "src/vm/closure_object.rs": "154d5731036310ab3fbe3ac6de3385a9639badf6",
     "src/vm/context.rs": "f0ae2d47441ae5f2233cffba7769ee5ef0b2091e",
     "src/vm/loop_object.rs": "d2bb8ffbd8bdd6574362b2a967fcf2633ebfd677",
-    "src/vm/macro_object.rs": "7486593724e222a60444d9db19a3b8b2914e6fef",
-    "src/value/ops.rs": "80c8261599ea18510da8a48e49c4aa95b096fb31",
-    "src/vm/mod.rs": "0d773c632f7e0da27660dc0643650f6a32dfd8c4",
+    "src/vm/macro_object.rs": "91124ca147a0700c7a3b66f41d50aa63df7ee832",
+    "src/value/ops.rs": "166403ea27333ec0843c126eba6b373a887bc57b",
+    "src/vm/mod.rs": "99eefeebd5117ed0b7c85559238bf30c2adbd231",
     "src/vm/state.rs": "2ff7bead0eccb88c0da8f3c95cd5a7cb1eca69e8",
     "src/compiler/mod.rs": "611c75f9d6e57e8a9a0141b88817820c7b77968f",
     "src/vm/module_object.rs": "1d8933ae3a8e7d71013c3fa06feb094b2415d879",
-    "src/compiler/lexer.rs": "c8890973e6565a5c1571493d7ad123d85c2e6333"
+    "src/compiler/lexer.rs": "57f61f2810b695d5e928e34e016d062e443ee5a2"
   },
   "local_files": {
     "src/compiler/root_symbols.rs": "1e506b932c894a1da6451547fb100b7d95a2dee6",

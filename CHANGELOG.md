@@ -10,6 +10,17 @@ write it for someone deciding whether to upgrade.
 
 ## [Unreleased]
 
+### Changed
+
+- Jinja syntax errors name the block left open and the tag that closes it, the
+  open block a stray `endif`/`endfor`/`else`/`elif` belongs to, and the
+  closest statement to a misspelled one; `{% else if %}` asks for `elif`, `=`
+  in a condition for `==`; a missing expression, an unclosed comment and an
+  unclosed raw block say so. Runtime errors suggest the closest filter or test
+  name and name the attribute read from an undefined value, the value that
+  cannot hold an `in` check, the filter called with a wrong argument count and
+  the macro called with too many arguments. Error kinds are unchanged.
+
 ### Fixed
 
 - Unicode spaces inside a tag, such as the no-break space word processors
