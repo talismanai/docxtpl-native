@@ -340,6 +340,7 @@ dependencies = [
  "docxtpl-markers",
  "docxtpl-pdf",
  "docxtpl-pycompat",
+ "docxtpl-schema",
  "docxtpl-wasm",
  "docxtplrs",
  "minijinja",
@@ -379,6 +380,7 @@ dependencies = [
  "base64",
  "corosensei",
  "docxtpl-core",
+ "docxtpl-schema",
  "docxtplrs",
  "jinja",
  "libc",
@@ -414,6 +416,16 @@ dependencies = [
  "tiff",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "docxtpl-schema"
+version = "0.5.0"
+dependencies = [
+ "docxtplrs",
+ "minijinja",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

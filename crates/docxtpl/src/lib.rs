@@ -14,6 +14,7 @@
 //! | `wasm` | [`wasm`]: rendering for browsers and embedders, and the WebAssembly ABI |
 //! | `markers` | [`markers`]: linking a rendered document back to its template |
 //! | `pdf` | [`pdf`]: DOCX to PDF with fonts supplied by the host |
+//! | `schema` | [`schema`]: the shape of the data a template reads, as a JSON Schema and a sample |
 //! | `host-core` | [`core`]: the host core, which calls libxml2 (not for wasm32) |
 //! | `browser` | `pycompat`, `wasm`, `markers` and `pdf` together |
 //!
@@ -34,6 +35,8 @@ pub use minijinja;
 
 #[cfg(feature = "host-core")]
 pub use docxtpl_core as core;
+#[cfg(feature = "schema")]
+pub use docxtpl_schema as schema;
 #[cfg(feature = "markers")]
 pub use docxtpl_markers as markers;
 #[cfg(feature = "pdf")]

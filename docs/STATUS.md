@@ -296,3 +296,33 @@ missing document fonts from one `Conversion`. Its font-registration API and
 selected document family; glyph-rescue fallback probes are not exposed, so
 on-demand loading is not guaranteed to match a fully preloaded catalog.
 Library conversions no longer read `DOCXIDE_*` environment variables.
+
+## Template schema inference
+
+`crates/docxtpl-schema` infers the shape of the context a template reads. It
+is Rust only, builds for `wasm32-unknown-unknown` and is checked by
+`scripts/check_engine_boundary.sh`.
+
+- **Tests.** `cargo test -p docxtpl-schema` pins each kind of evidence
+  (attributes, loops, `{%tr %}` and `{%p %}` loops, comparisons, flags, local
+  names, maps, list filters, functions, macros and their arguments, recursive
+  macros, type tests, fallbacks, arithmetic and indexes) and which fields are
+  verbatim. `tests/test_template_schema.py` covers the Python binding.
+- **What it reads.** The same parts as `undeclared_variables`: the body,
+  headers and footers. Footnotes, endnotes, comments and text boxes outside
+  those parts are not read.
+- **Decisions.** When the evidence disagrees, a list wins over an object,
+  an object over a map, then text, number, flag; a value with no evidence but
+  a reference is text. Type tests (`is string`, `is mapping`, `is number`)
+  are guards, often negated, and set no type. A value only measured with
+  `|length` is a list. `'Yes' in answer` records `Yes` as an expected value
+  of `answer`. In the sample every text, number and flag is `null` (not filled
+  in, as opposed to an empty string someone typed) and every list has one
+  item, so a render with the sample takes the loop body once; the schema's
+  scalar types accept null.
+- **Known limits.** Values passed to filters or functions the inference does
+  not know (an application's own) get no type from that use. A dynamic key
+  (`data[key]`) makes a map, and a numeric one a list. Python objects with
+  methods, pictures and rich text are reported as text or objects. Only the
+  template is read; the real data can differ, and the result is a starting
+  point for a sample, not a validation schema.

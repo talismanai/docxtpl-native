@@ -9,9 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Every crate a Rust or WebAssembly consumer builds.
-engine=(docxtpl docxtpl-core docxtpl-markers docxtpl-pdf docxtpl-pycompat docxtpl-wasm docxtplrs minijinja zlib-rs)
+engine=(docxtpl docxtpl-core docxtpl-schema docxtpl-markers docxtpl-pdf docxtpl-pycompat docxtpl-wasm docxtplrs minijinja zlib-rs)
 # The subset that must also build for the browser, with no C at all.
-browser=(docxtpl-markers docxtpl-pdf docxtpl-pycompat docxtpl-wasm)
+browser=(docxtpl-markers docxtpl-pdf docxtpl-pycompat docxtpl-schema docxtpl-wasm)
 # The facade, with every layer a browser pipeline uses, is held to the same bar.
 browser_features="browser"
 
@@ -48,7 +48,7 @@ for crate in "${browser[@]}"; do
 done
 
 # No build scripts and no process spawning in the crates this project owns.
-for directory in crates/docxtpl crates/docxtpl-core crates/docxtpl-markers crates/docxtpl-pdf \
+for directory in crates/docxtpl crates/docxtpl-core crates/docxtpl-schema crates/docxtpl-markers crates/docxtpl-pdf \
                  crates/docxtpl-pycompat crates/docxtpl-wasm; do
     if [ -e "$directory/build.rs" ]; then
         report "$directory has a build script"
