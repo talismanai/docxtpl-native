@@ -1,0 +1,17 @@
+[package]
+name = "docxtpl-check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Check a DOCX template and the documents it renders: whitespace and punctuation, leftover Jinja, empty headings, lists, fonts, and template constructs that lose content"
+
+[dependencies]
+docxtplrs = { path = "../../vendor/docxtplrs", default-features = false }
+docxtpl-pycompat = { path = "../docxtpl-pycompat" }
+minijinja = { version = "2.19", features = ["loader", "unicode", "json", "preserve_order"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

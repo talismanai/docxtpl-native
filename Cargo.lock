@@ -336,6 +336,7 @@ dependencies = [
 name = "docxtpl"
 version = "0.5.0"
 dependencies = [
+ "docxtpl-check",
  "docxtpl-core",
  "docxtpl-diff",
  "docxtpl-markers",
@@ -345,6 +346,18 @@ dependencies = [
  "docxtpl-wasm",
  "docxtplrs",
  "minijinja",
+]
+
+[[package]]
+name = "docxtpl-check"
+version = "0.5.0"
+dependencies = [
+ "docxtpl-pycompat",
+ "docxtplrs",
+ "minijinja",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

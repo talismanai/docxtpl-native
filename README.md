@@ -62,6 +62,30 @@ From Rust, `docxtpl::schema::infer_docx` (feature `schema`); from the command
 line, `cargo run --release -p docxtpl-schema --example infer -- template.docx`.
 The limits are in [docs/STATUS.md](docs/STATUS.md#template-schema-inference).
 
+## Checking a template and what it renders
+
+`docxtpl-check` finds what Jinja accepts and a reader notices. On a rendered
+document: Jinja left in the text, two spaces in a row, a space before
+punctuation, doubled punctuation, a paragraph ending in a comma, runs of empty
+paragraphs, headings with nothing under them, a `:` with nothing after it,
+parentheses and quotation marks without a partner, a stretch of a paragraph in
+another font or size, and lists whose items end with `;` but not all of them
+or whose last item does not end with `.`. Given the template too, it marks the
+findings the template's own text already has, so what the data caused stands
+out. On a template, without rendering it: `{%p %}`, `{%tr %}` and `{%tc %}`
+tags sharing their element with text that the engine drops, `-%}` that deletes
+text or joins a bordered or tabbed paragraph into the one before, Jinja in
+text boxes, headers, footnotes and endnotes, names that differ by a character
+or two, and, given the data, `|int` or `|float` applied to numbers written
+with locale separators (`1.234,56`). Every finding names its part and
+paragraph, and `place_markers` bookmarks those paragraphs so a PDF converter
+gives each one's page.
+
+From Rust, `docxtpl::check::{check_document, check_rendered, check_template}`
+(feature `check`); from the command line,
+`cargo run --release -p docxtpl-check --example check -- document.docx [--template]`.
+The limits are in [docs/STATUS.md](docs/STATUS.md#template-and-document-checks).
+
 ## What it is for
 
 docxtpl needs a Python process. This engine renders the same templates where
@@ -217,6 +241,7 @@ that check them.
    |  docxtpl-pdf       DOCX to PDF, fonts supplied by the host
    |  docxtpl-diff      compare two versions of a template
    |  docxtpl-schema    infer the data a template reads
+   |  docxtpl-check     check a template and the documents it renders
    |  docxtplrs (fork)  DOCX package, tag patching, composition
    |  minijinja (fork) + rsyi/jinja      template VM with Jinja2 semantics
    |  zlib-rs (fork)    deflate with the byte output of CPython's zlib

@@ -5,6 +5,7 @@
 members = [
     "crates/docxtpl",
     "crates/docxtpl-core",
+    "crates/docxtpl-check",
     "crates/docxtpl-diff",
     "crates/docxtpl-schema",
     "crates/docxtpl-markers",
@@ -15,7 +16,7 @@ members = [
     "vendor/minijinja",
     "vendor/docxtplrs",
 ]
-default-members = ["crates/docxtpl-core", "crates/docxtpl-diff", "crates/docxtpl-pycompat", "crates/docxtpl-schema", "crates/docxtpl-wasm"]
+default-members = ["crates/docxtpl-check", "crates/docxtpl-core", "crates/docxtpl-diff", "crates/docxtpl-pycompat", "crates/docxtpl-schema", "crates/docxtpl-wasm"]
 exclude = ["vendor/zlib-rs"]
 resolver = "3"
 

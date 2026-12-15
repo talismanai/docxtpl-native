@@ -25,6 +25,16 @@ write it for someone deciding whether to upgrade.
   `docxtpl_native.schema.infer_schema`.
 - `TplCore::analysis_source` returns the Jinja source `undeclared_variables`
   analyzes.
+- `docxtpl-check`: checks the text of a rendered document (leftover Jinja,
+  spacing, punctuation, empty paragraphs, empty headings, colons with nothing
+  after them, unpaired parentheses and quotation marks, font changes, list
+  punctuation), says which findings the template's own text already has, and
+  checks a template's Jinja without rendering it (element tags that drop
+  content, `-%}` that deletes text or joins a formatted paragraph, Jinja in
+  text boxes, headers and notes, similar names, `|int`/`|float` on locale
+  numbers given the data). Findings carry their part and paragraph, and
+  `place_markers` bookmarks them for a PDF converter. In Rust as
+  `docxtpl::check` (feature `check`).
 
 ### Changed
 
