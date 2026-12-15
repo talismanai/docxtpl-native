@@ -25,6 +25,8 @@
 | python-docx-template (docxtpl) behavior, public API and reference corpus | 0.20.2 as the behavioral reference; the Python package reimplements its class signatures and command line (python/docxtpl_native, docs/API.md) without importing it; corpus at 1f143fbe86c19ecb28c3205d5f4b1547c7e2d7ad, fetched by scripts/fetch_upstream.py and installed only for the laboratory and differential tests, not redistributed here | LGPL-2.1-only |
 | Python runtime dependencies of the package | python-docx 1.2.0, Jinja2 3.1.6, lxml 6; extra `subdoc`: docxcompose 1.4.0 and setuptools < 81 (docxcompose imports `pkg_resources`) | MIT (python-docx, docxcompose); BSD-3-Clause (Jinja2, lxml); MIT (setuptools) |
 | python-docx OPC writer behavior / default-type table | 1.2.0 | MIT; vendor/notices/python-docx-LICENSE |
+| roxmltree, unicode-normalization, base64 | Versions and checksums in Cargo.lock; XML reading, accent folding and picture data URIs in crates/docxtpl-diff | MIT OR Apache-2.0 (roxmltree, unicode-normalization, base64) |
+| regex | Version and checksum in Cargo.lock; comment identity patterns in crates/docxtpl-diff | MIT OR Apache-2.0 |
 | Python difflib `SequenceMatcher` algorithm | CPython 3.12 Lib/difflib.py: longest-match search, matching blocks, opcodes and ratios, without junk heuristics; reimplemented in crates/docxtpl-diff/src/seqmatch.rs | PSF-2.0; vendor/notices/CPython-LICENSE |
 | Unicode word-category tables | UCD 14.0 and 15.0, from ICU release-70-1 and release-72-1, verified SHA-256 in `scripts/generate_unicode_word_tables.py` | Unicode data license; vendor/notices/UNICODE-LICENSE |
 

@@ -16,6 +16,7 @@
 //! | `pdf` | [`pdf`]: DOCX to PDF with fonts supplied by the host |
 //! | `diff` | [`diff`]: comparing two versions of a template as a classified changeset |
 //! | `schema` | [`schema`]: the shape of the data a template reads, as a JSON Schema and a sample |
+//! | `check` | [`check`]: a template's Jinja and the text of the documents it renders, checked |
 //! | `host-core` | [`core`]: the host core, which calls libxml2 (not for wasm32) |
 //! | `browser` | `pycompat`, `wasm`, `markers`, `pdf` and `diff` together |
 //!
@@ -36,6 +37,8 @@ pub use minijinja;
 
 #[cfg(feature = "host-core")]
 pub use docxtpl_core as core;
+#[cfg(feature = "check")]
+pub use docxtpl_check as check;
 #[cfg(feature = "diff")]
 pub use docxtpl_diff as diff;
 #[cfg(feature = "schema")]

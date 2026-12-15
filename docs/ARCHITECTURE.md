@@ -5,7 +5,7 @@ on the ones above it in this list.
 
 | Layer | Where | May use |
 | --- | --- | --- |
-| Engine | `crates/docxtpl`, `crates/docxtpl-wasm`, `crates/docxtpl-pycompat`, `crates/docxtpl-markers`, `crates/docxtpl-pdf`, `crates/docxtpl-diff`, `crates/docxtpl-schema`, `vendor/docxtplrs`, `vendor/minijinja`, `vendor/zlib-rs` | Rust only. No Python, no C. Builds for `wasm32-unknown-unknown` |
+| Engine | `crates/docxtpl`, `crates/docxtpl-wasm`, `crates/docxtpl-pycompat`, `crates/docxtpl-markers`, `crates/docxtpl-pdf`, `crates/docxtpl-diff`, `crates/docxtpl-schema`, `crates/docxtpl-check`, `vendor/docxtplrs`, `vendor/minijinja`, `vendor/zlib-rs` | Rust only. No Python, no C. Builds for `wasm32-unknown-unknown` |
 | Host core | `crates/docxtpl-core` | Rust and C libraries called directly from Rust (libxml2). No Python |
 | Python binding | `bindings/python` (PyO3 crate), `python/docxtpl_native` | Everything above, plus CPython |
 | Laboratory | `python/paritylab`, `tests/`, `scripts/`, `compatibility/` | The binding and the pinned Python reference |
@@ -151,6 +151,34 @@ arguments bound, once per call and never recursively. The engine's
 The facade exposes it as `docxtpl::schema` behind the `schema` feature, which
 `browser` does not include because it turns on MiniJinja's unstable parser
 access; the Python binding as `docxtpl_native.schema`.
+
+## Template and document checks
+
+`crates/docxtpl-check` reads a package with `docxtplrs::package` and the
+`docxtpl-pycompat` DOM into paragraphs: the text of each `w:p` (its `w:t`,
+tabs and breaks, without deleted text, field codes or the text of paragraphs
+nested in it), the byte range of each `w:t`, the font and size of each
+stretch from the run, its character style, the paragraph style and the
+document defaults (theme fonts resolved), the heading level from an outline
+level or a heading style name, the list (`numId`, level), borders and tab
+stops, and the container (body, cell, text box, note) with the paragraphs
+that follow each other in it with no table between. Text boxes are read once,
+after the paragraph that anchors them; the copy in `mc:Fallback` is skipped.
+That enumeration is the paragraph index of a finding, and `place_markers`
+walks the same one to put a bookmark pair around each finding's paragraph.
+
+`document` runs the text checks on that model, part by part (body, headers,
+footers, footnotes, endnotes). `check_rendered` runs them on the rendered
+document and on the template, and marks a finding `in_template` when the
+template has one with the same code, part and excerpt. `template` reads each
+paragraph's Jinja tags from the same model, so a tag split across runs is one
+tag: element tags against the paragraph, row or cell docxtpl replaces, `-%}`
+against the byte ranges of the runs (the engine deletes from the tag to the
+next `w:t` start), the part and container a tag is in, `|int`/`|float` paths
+resolved in the context through the loops the template declares, and the
+dotted names `undeclared_variables` reports for the source
+`TplCore::analysis_source` returns, compared by edit distance. The facade
+exposes it as `docxtpl::check` behind the `check` feature.
 
 ## The host core
 
