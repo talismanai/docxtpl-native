@@ -9,6 +9,30 @@ every output with docxtpl itself.
 **Status: experimental.** Read [Status and limits](#status-and-limits) before
 you depend on it.
 
+## Inferring the data a template reads
+
+`docxtpl-schema` walks a template's Jinja and infers the shape of the context
+it reads: attributes make objects, loops make lists of what each item is read
+with, `.items()` and `|dictsort` make maps, comparisons with strings give text
+and record the strings as expected values, arithmetic and numeric comparisons
+give numbers, and a value only tested in a condition is a flag. Local names
+(`set`, `with`, loop targets) and macro arguments are followed to the context
+path they stand for, and names the template only calls are reported as
+functions. The result is a JSON Schema, a sample context with every value left
+unfilled (`null`, one item per list), and a flat list of fields.
+
+```python
+from docxtpl_native.schema import infer_schema
+
+result = infer_schema("template.docx")
+print(result.sample)          # {"client": {"name": None}, "items": [{"price": None}], ...}
+print(result.schema)          # JSON Schema of the same context
+```
+
+From Rust, `docxtpl::schema::infer_docx` (feature `schema`); from the command
+line, `cargo run --release -p docxtpl-schema --example infer -- template.docx`.
+The limits are in [docs/STATUS.md](docs/STATUS.md#template-schema-inference).
+
 ## What it is for
 
 docxtpl needs a Python process. This engine renders the same templates where
@@ -162,6 +186,7 @@ that check them.
    |  docxtpl-pycompat  lxml, python-docx and Pillow behaviours for pipelines
    |  docxtpl-markers   link a rendered document back to its template
    |  docxtpl-pdf       DOCX to PDF, fonts supplied by the host
+   |  docxtpl-schema    infer the data a template reads
    |  docxtplrs (fork)  DOCX package, tag patching, composition
    |  minijinja (fork) + rsyi/jinja      template VM with Jinja2 semantics
    |  zlib-rs (fork)    deflate with the byte output of CPython's zlib

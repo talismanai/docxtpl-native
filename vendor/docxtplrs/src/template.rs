@@ -1572,6 +1572,30 @@ impl TplCore {
     /// /bool-compare/engine-feature rewrites, like the render pipeline);
     /// without it a plain default-syntax environment is used.
     pub fn undeclared_variables(&mut self, context_keys: Option<HashSet<String>>, use_env: bool) -> Result<Vec<String>, String> {
+        let xml = self.patched_template_xml()?;
+        let mut vars = if use_env {
+            let src = analysis_source_of(&xml);
+            let env = make_env(false, self);
+            let tmpl = env
+                .template_from_str(&src)
+                .map_err(|e| e.to_string())?;
+            tmpl.undeclared_variables(false)
+        } else {
+            let env = Environment::new();
+            let tmpl = env
+                .template_from_str(&xml)
+                .map_err(|e| e.to_string())?;
+            tmpl.undeclared_variables(false)
+        };
+        if let Some(keys) = context_keys {
+            vars = vars.into_iter().filter(|v| !keys.contains(v)).collect();
+        }
+        Ok(vars.into_iter().collect())
+    }
+
+    /// The patched XML of the body, headers and footers, in that order: the
+    /// text `undeclared_variables` analyzes.
+    fn patched_template_xml(&self) -> Result<String, String> {
         // Build on a temporary package so current state is untouched
         let pkg = match &self.original_package {
             Some(template) => template.clone(),
@@ -1590,30 +1614,14 @@ impl TplCore {
                 }
             }
         }
-        let mut vars = if use_env {
-            // strip trans tags but keep their bodies (and the pluralize
-            // count) visible: the render-time gettext rewrite would fold
-            // {{ var }} into a msgid string, hiding it from the analyzer
-            let src = trans_bodies_for_analysis(&xml);
-            let src = preprocess_bool_compare(&src);
-            let src = preprocess_engine_features(&src);
-            let src = preprocess_mutlist(&src);
-            let env = make_env(false, self);
-            let tmpl = env
-                .template_from_str(&src)
-                .map_err(|e| e.to_string())?;
-            tmpl.undeclared_variables(false)
-        } else {
-            let env = Environment::new();
-            let tmpl = env
-                .template_from_str(&xml)
-                .map_err(|e| e.to_string())?;
-            tmpl.undeclared_variables(false)
-        };
-        if let Some(keys) = context_keys {
-            vars = vars.into_iter().filter(|v| !keys.contains(v)).collect();
-        }
-        Ok(vars.into_iter().collect())
+        Ok(xml)
+    }
+
+    /// The Jinja source that `undeclared_variables(_, true)` parses: the
+    /// patched body, headers and footers with the render-time rewrites
+    /// applied. Tools that walk the template's syntax tree start from it.
+    pub fn analysis_source(&self) -> Result<String, String> {
+        Ok(analysis_source_of(&self.patched_template_xml()?))
     }
 
     // ---------------- replacements ----------------
@@ -3307,6 +3315,16 @@ pub fn py_like_method(
 /// RHS / pluralize count expressions) visible, so variables inside trans
 /// blocks are still reported. The render-time gettext rewrite would fold
 /// `{{ var }}` into a msgid string, hiding it from static analysis.
+/// Strip trans tags but keep their bodies (and the pluralize count) visible:
+/// the render-time gettext rewrite would fold {{ var }} into a msgid string,
+/// hiding it from the analyzer.
+fn analysis_source_of(xml: &str) -> String {
+    let src = trans_bodies_for_analysis(xml);
+    let src = preprocess_bool_compare(&src);
+    let src = preprocess_engine_features(&src);
+    preprocess_mutlist(&src).into_owned()
+}
+
 fn trans_bodies_for_analysis(src: &str) -> Cow<'_, str> {
     if !src.contains("{% trans") {
         return Cow::Borrowed(src);
@@ -5333,6 +5351,22 @@ mod package_core_tests {
         assert_eq!(fresh.undeclared_variables(None, false).unwrap(), ["name"]);
         // a core saved to a package renders again from the template
         assert_eq!(render(core2).save_bytes().unwrap(), from_bytes);
+    }
+
+    #[test]
+    fn the_analysis_source_is_what_undeclared_variables_parses() {
+        let bytes = crate::package::minimal_docx(
+            "<w:p><w:r><w:t>{% if flag == true %}{{ name }}{% endif %}</w:t></w:r></w:p>");
+        let mut core = TplCore::new(bytes);
+        let source = core.analysis_source().unwrap();
+        assert!(source.contains("{% if flag is eq_true %}{{ name }}{% endif %}"), "{source}");
+        let env = make_env(false, &core);
+        let mut names: Vec<String> = env.template_from_str(&source).unwrap().undeclared_variables(false).into_iter().collect();
+        names.sort();
+        // `undeclared_variables` collects a set, so its order is not fixed.
+        let mut analyzed = core.undeclared_variables(None, true).unwrap();
+        analyzed.sort();
+        assert_eq!(names, analyzed);
     }
 
     #[test]

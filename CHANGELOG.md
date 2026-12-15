@@ -10,6 +10,16 @@ write it for someone deciding whether to upgrade.
 
 ## [Unreleased]
 
+### Added
+
+- `docxtpl-schema`: infers the shape of the data a template reads (objects,
+  lists, maps, text with its expected values, numbers and flags) as a JSON
+  Schema, a sample context and a list of fields. In Rust as
+  `docxtpl::schema` (feature `schema`), in Python as
+  `docxtpl_native.schema.infer_schema`.
+- `TplCore::analysis_source` returns the Jinja source `undeclared_variables`
+  analyzes.
+
 ### Changed
 
 - Jinja syntax errors name the block left open and the tag that closes it, the

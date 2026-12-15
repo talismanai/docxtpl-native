@@ -107,6 +107,25 @@ a new python-docx `Document` (`add_paragraph`, `add_table`, ...). With
 `docpath`, the document at that path or file object is inserted, with its
 styles, numbering, media and relationships. Needs the `subdoc` extra.
 
+### Inferring the data a template reads: `docxtpl_native.schema`
+
+`infer_schema(template)` reads a DOCX package (path, bytes or binary file) and
+returns a `TemplateSchema`. It is not part of docxtpl's API.
+
+- `schema`: a JSON Schema of the context. Strings the template compares a
+  value with are its `examples`; a map's values are `additionalProperties`.
+- `sample`: a context with every value left unfilled: `None` for text,
+  numbers and flags, one item per list, no keys per map. The schema's scalar
+  types accept null (`["string", "null"]`).
+- `fields`: every field as a `Field` with `path` (`a.b`, `a[]` for list
+  items, `a{}` for map values), `kind` (`text`, `number`, `boolean`,
+  `object`, `list`, `map`), `options`, and the flags `printed`, `condition`
+  (decides a branch), `optional` (has a fallback) and `verbatim` (text printed
+  unchanged and never tested); `field(path)` finds one.
+- `functions`: names the template calls, which a JSON context cannot supply.
+
+A template whose Jinja does not parse raises `ValueError`.
+
 ### Other names
 
 - `UnsupportedFeature` (a `NotImplementedError`): a feature the engine does
