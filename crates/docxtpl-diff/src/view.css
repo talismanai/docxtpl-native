@@ -1,0 +1,140 @@
+/* Styles of the rendered comparison. Every rule is scoped to .docx-diff, which
+   follows the system colour scheme unless data-theme="light" or "dark" pins it. */
+.docx-diff {
+  --dd-ink: #1f2430; --dd-ink-soft: #4b5262; --dd-muted: #7a8190; --dd-line: #e4e7ec; --dd-surface: #ffffff; --dd-canvas: #f6f7f9;
+  --dd-add: #12703f; --dd-add-bg: #e2f6e9; --dd-add-line: #34a865;
+  --dd-del: #b42332; --dd-del-bg: #fde8ea; --dd-del-line: #e0505f;
+  --dd-move: #8c5a00; --dd-move-bg: #fdf1d8; --dd-move-line: #d99a1e;
+  --dd-mod-line: #8da2c8; --dd-mod-bg: #f5f7fc;
+  --dd-jinja: #6941c6; --dd-jinja-bg: #f4f0fd; --dd-jinja-line: #ddd3f7;
+  --dd-accent: #3a63d8; --dd-cold: .48;
+  --dd-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--dd-ink);
+  background: var(--dd-surface);
+  font: 15px/1.72 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  .docx-diff:not([data-theme="light"]) {
+    --dd-ink: #e7e9ee; --dd-ink-soft: #b9bfca; --dd-muted: #8b92a0; --dd-line: #2c313a; --dd-surface: #181b20; --dd-canvas: #1f232a;
+    --dd-add: #7ddc9f; --dd-add-bg: rgba(52, 168, 101, .18); --dd-add-line: #3fb873;
+    --dd-del: #ff9ea8; --dd-del-bg: rgba(224, 80, 95, .2); --dd-del-line: #e5606e;
+    --dd-move: #f3c56b; --dd-move-bg: rgba(217, 154, 30, .18); --dd-move-line: #d9a23a;
+    --dd-mod-line: #6f84ad; --dd-mod-bg: rgba(111, 132, 173, .08);
+    --dd-jinja: #c4b0f5; --dd-jinja-bg: rgba(140, 105, 230, .14); --dd-jinja-line: rgba(160, 130, 240, .3);
+    --dd-accent: #8eaaff; --dd-cold: .5;
+    color-scheme: dark;
+  }
+}
+.docx-diff[data-theme="dark"] {
+  --dd-ink: #e7e9ee; --dd-ink-soft: #b9bfca; --dd-muted: #8b92a0; --dd-line: #2c313a; --dd-surface: #181b20; --dd-canvas: #1f232a;
+  --dd-add: #7ddc9f; --dd-add-bg: rgba(52, 168, 101, .18); --dd-add-line: #3fb873;
+  --dd-del: #ff9ea8; --dd-del-bg: rgba(224, 80, 95, .2); --dd-del-line: #e5606e;
+  --dd-move: #f3c56b; --dd-move-bg: rgba(217, 154, 30, .18); --dd-move-line: #d9a23a;
+  --dd-mod-line: #6f84ad; --dd-mod-bg: rgba(111, 132, 173, .08);
+  --dd-jinja: #c4b0f5; --dd-jinja-bg: rgba(140, 105, 230, .14); --dd-jinja-line: rgba(160, 130, 240, .3);
+  --dd-accent: #8eaaff; --dd-cold: .5;
+  color-scheme: dark;
+}
+
+/* Rows: the paragraph, and the comment margin beside it. */
+.docx-diff .row { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; align-items: start; scroll-margin: 96px 0; }
+.docx-diff.no-comments .row { grid-template-columns: minmax(0, 1fr); }
+.docx-diff.no-comments .margin { display: none; }
+.docx-diff .body { min-width: 0; margin: 2px 0; padding: 6px 16px; border-left: 3px solid transparent; border-radius: 0 6px 6px 0; overflow-wrap: anywhere; transition: background .15s; }
+.docx-diff .body.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; padding: 0; border-left: 0; }
+.docx-diff .scell { padding: 6px 16px; min-width: 0; border-left: 3px solid transparent; border-radius: 0 6px 6px 0; }
+.docx-diff .scell:empty { background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--dd-canvas) 6px 12px); border-radius: 6px; min-height: 2em; }
+.docx-diff .row.u-mod > .body:not(.split), .docx-diff .row.u-mod .scell:not(:empty) { border-left-color: var(--dd-mod-line); background: var(--dd-mod-bg); }
+.docx-diff .row.u-add > .body:not(.split), .docx-diff .row.u-add .scell-b { border-left-color: var(--dd-add-line); background: color-mix(in srgb, var(--dd-add-bg) 45%, transparent); }
+.docx-diff .row.u-del > .body:not(.split), .docx-diff .row.u-del .scell-a { border-left-color: var(--dd-del-line); background: color-mix(in srgb, var(--dd-del-bg) 45%, transparent); }
+.docx-diff .row.u-mod .scell-a:not(:empty) { border-left-color: var(--dd-del-line); }
+.docx-diff .row.u-mod .scell-b:not(:empty) { border-left-color: var(--dd-add-line); }
+.docx-diff .row.u-move > .body:not(.split), .docx-diff .row.u-move .scell:not(:empty) { border-left-color: var(--dd-move-line); background: color-mix(in srgb, var(--dd-move-bg) 45%, transparent); }
+.docx-diff .row > .body.split { background: transparent; }
+.docx-diff .row.u-add .scell-a, .docx-diff .row.u-del .scell-b { background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--dd-canvas) 6px 12px); border-left-color: transparent; }
+.docx-diff .row.selected > .body:not(.split), .docx-diff .row.selected .scell:not(:empty) { box-shadow: 0 0 0 2px var(--dd-accent); }
+
+/* Paragraph text. */
+.docx-diff .para { margin: 0 0 .35em; white-space: pre-wrap; tab-size: 4; }
+.docx-diff h2.para, .docx-diff h3.para, .docx-diff h4.para, .docx-diff h5.para { font-weight: 650; line-height: 1.4; margin: 1em 0 .35em; font-size: 1.06em; letter-spacing: -.005em; }
+.docx-diff h2.para { font-size: 1.18em; }
+.docx-diff .num { display: inline-block; min-width: 2.2em; margin-right: .4em; color: var(--dd-muted); font-size: .88em; font-variant-numeric: tabular-nums; }
+.docx-diff .fig { max-width: 100%; height: auto; display: block; margin: 10px 0; border: 1px solid var(--dd-line); border-radius: 6px; }
+.docx-diff .cold { opacity: var(--dd-cold); transition: opacity .15s; }
+.docx-diff .heading .cold { opacity: .72; }
+.docx-diff .row:hover .cold, .docx-diff .row.selected .cold { opacity: 1; }
+
+/* What entered and what left. */
+.docx-diff ins { color: var(--dd-add); background: var(--dd-add-bg); text-decoration: none; box-shadow: inset 0 -1.5px var(--dd-add-line); border-radius: 3px; padding: 0 1px; }
+.docx-diff del { color: var(--dd-del); background: var(--dd-del-bg); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--dd-del) 70%, transparent); border-radius: 3px; padding: 0 1px; }
+
+/* Jinja is code inside the prose: monospace, its own colour, never the diff's. */
+.docx-diff .jinja { font-family: var(--dd-mono); font-size: .84em; color: var(--dd-jinja); background: var(--dd-jinja-bg); box-shadow: inset 0 0 0 1px var(--dd-jinja-line); border-radius: 4px; padding: .05em .3em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.docx-diff .jinja-note { font-style: italic; opacity: .75; }
+.docx-diff ins .jinja, .docx-diff del .jinja, .docx-diff .mv-in .jinja, .docx-diff .mv-out .jinja { color: inherit; background: transparent; box-shadow: none; padding: 0; }
+
+/* Text that moved: double underline where it arrived, double strike where it left. */
+.docx-diff .mv-in, .docx-diff .mv-out { color: var(--dd-move); background: var(--dd-move-bg); border-radius: 3px; padding: 0 1px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.docx-diff .mv-in { text-decoration: underline double; text-decoration-color: var(--dd-move-line); text-underline-offset: 3px; }
+.docx-diff .mv-out { text-decoration: line-through double; text-decoration-color: var(--dd-move-line); opacity: .8; }
+.docx-diff .mv-chip { display: inline-flex; align-items: center; gap: 3px; margin: 0 2px 0 6px; padding: 0 8px 0 6px; border: 1px solid color-mix(in srgb, var(--dd-move-line) 55%, transparent); border-radius: 999px; background: var(--dd-surface); color: var(--dd-move); font: 600 11px/1.75 system-ui, -apple-system, sans-serif; white-space: nowrap; vertical-align: 1px; cursor: pointer; }
+.docx-diff .mv-chip:hover { background: var(--dd-move-bg); }
+.docx-diff .para > .mv-chip:first-child, .docx-diff .num + .mv-chip { margin: 0 8px 0 0; }
+.docx-diff svg.i { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Tables. */
+.docx-diff .tbl { border-collapse: separate; border-spacing: 0; width: 100%; margin: 8px 0; font-size: .95em; border: 1px solid var(--dd-line); border-radius: 6px; overflow: hidden; }
+.docx-diff .tbl td { border-right: 1px solid var(--dd-line); border-bottom: 1px solid var(--dd-line); padding: 7px 11px; vertical-align: top; }
+.docx-diff .tbl td:last-child { border-right: 0; }
+.docx-diff .tbl tr:last-child td { border-bottom: 0; }
+.docx-diff .tbl td .para:last-child { margin-bottom: 0; }
+.docx-diff .c-mod { background: var(--dd-mod-bg); }
+.docx-diff .c-add { background: var(--dd-add-bg); }
+.docx-diff .c-del { background: var(--dd-del-bg); }
+.docx-diff .c-move { background: var(--dd-move-bg); }
+.docx-diff .u-table > .body, .docx-diff .u-table .scell { overflow-x: auto; }
+
+/* Folded stretches without changes: a quiet divider that opens on click. */
+.docx-diff .fold { margin: 10px 0; }
+.docx-diff .fold-btn { display: flex; align-items: center; gap: 12px; padding: 4px 0; color: var(--dd-muted); font-size: 12px; cursor: pointer; list-style: none; user-select: none; }
+.docx-diff .fold-btn::-webkit-details-marker { display: none; }
+.docx-diff .fold-btn::before, .docx-diff .fold-btn::after { content: ""; flex: 1; border-top: 1px dashed var(--dd-line); }
+.docx-diff .fold-btn:hover { color: var(--dd-ink-soft); }
+.docx-diff .fold-btn:hover::before, .docx-diff .fold-btn:hover::after { border-top-color: var(--dd-muted); }
+.docx-diff .fold[open] > .fold-btn { margin-bottom: 8px; }
+
+/* Comment anchors and the comment margin. */
+.docx-diff .anch { box-shadow: inset 0 -1.5px color-mix(in srgb, var(--dd-muted) 60%, transparent); }
+.docx-diff .anch-add { box-shadow: inset 0 -1.5px var(--dd-add-line); }
+.docx-diff .anch-del { box-shadow: inset 0 -1.5px var(--dd-del-line); }
+.docx-diff .anch.lit { background: color-mix(in srgb, var(--dd-accent) 14%, transparent); box-shadow: inset 0 -2px var(--dd-accent); }
+.docx-diff .cmt { border: 1px solid var(--dd-line); border-left: 3px solid var(--dd-line); border-radius: 4px 8px 8px 4px; padding: 8px 11px; margin: 2px 0 8px; background: var(--dd-surface); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.docx-diff .cmt-mod { border-left-color: var(--dd-mod-line); }
+.docx-diff .cmt-meta { border-left-color: var(--dd-line); }
+.docx-diff .cmt-add { border-left-color: var(--dd-add-line); }
+.docx-diff .cmt-del { border-left-color: var(--dd-del-line); }
+.docx-diff .cmt-same { opacity: .7; }
+.docx-diff .cmt.selected { border-color: var(--dd-accent); box-shadow: 0 0 0 1px var(--dd-accent); opacity: 1; }
+.docx-diff .cmt-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.docx-diff .cmt-head:empty { display: none; }
+.docx-diff .cmt-what { font-size: 11px; font-weight: 650; color: var(--dd-ink-soft); }
+.docx-diff .cmt-add .cmt-what { color: var(--dd-add); }
+.docx-diff .cmt-del .cmt-what { color: var(--dd-del); }
+.docx-diff .pill { margin-left: auto; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--dd-add); background: var(--dd-add-bg); }
+.docx-diff .cmt-tag { font-family: var(--dd-mono); font-size: 10.5px; color: var(--dd-jinja); word-break: break-all; }
+.docx-diff .cmt-tag:empty { display: none; }
+.docx-diff .cmt-prompt { white-space: pre-wrap; color: var(--dd-ink); }
+.docx-diff .cmt-foot { margin-top: 6px; color: var(--dd-muted); font-size: 11px; }
+.docx-diff .cmt-note { margin-top: 6px; color: var(--dd-muted); font-style: italic; }
+.docx-diff .cmt-delta, .docx-diff .delta { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--dd-canvas); font-size: 11.5px; }
+.docx-diff .cmt-delta-title { font-size: 10.5px; font-weight: 650; color: var(--dd-muted); margin-bottom: 2px; }
+.docx-diff .cmt-delta-body { white-space: pre-wrap; max-height: 14em; overflow-y: auto; }
+.docx-diff .delta.meta { color: var(--dd-muted); }
+
+/* Column titles of the side-by-side view. */
+.docx-diff .heads { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 0 0 10px; margin-bottom: 10px; border-bottom: 1px solid var(--dd-line); color: var(--dd-muted); font-size: 12px; font-weight: 600; }
+.docx-diff .heads span { padding-left: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .docx-diff .row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

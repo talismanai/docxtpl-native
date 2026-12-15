@@ -1,0 +1,20 @@
+[package]
+name = "docxtpl-diff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Compare two versions of a DOCX template: text, Jinja logic, comments, formatting, structure and package parts, as a classified changeset with stable ids"
+
+[dependencies]
+docxtplrs = { path = "../../vendor/docxtplrs", default-features = false }
+base64 = "0.22"
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+regex = "1"

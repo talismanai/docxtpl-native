@@ -22,6 +22,7 @@ scoped-tls = "=1.0.1"
 scoped-tls-hkt = "=0.1.5"
 libc = "=0.2.191"
 docxtpl-core = { path = "../../crates/docxtpl-core" }
+docxtpl-diff = { path = "../../crates/docxtpl-diff" }
 docxtpl-schema = { path = "../../crates/docxtpl-schema" }
 pyo3 = { version = "=0.29.0" }
 minijinja = { version = "2.19", features = ["loader", "unicode", "json", "preserve_order", "unstable_machinery", "custom_syntax"] }
