@@ -264,13 +264,13 @@ fn skip_basic_tag(
             ptr = rest;
         }
     }
-    while let Some(rest) = ptr.strip_prefix(|x: char| x.is_ascii_whitespace()) {
+    while let Some(rest) = ptr.strip_prefix(is_tag_whitespace) {
         ptr = rest;
     }
 
     ptr = some!(ptr.strip_prefix(name));
 
-    while let Some(rest) = ptr.strip_prefix(|x: char| x.is_ascii_whitespace()) {
+    while let Some(rest) = ptr.strip_prefix(is_tag_whitespace) {
         ptr = rest;
     }
 
@@ -799,9 +799,9 @@ impl<'s> Tokenizer<'s> {
 
         // in blocks whitespace is generally ignored, skip it.
         match rest
-            .as_bytes()
-            .iter()
-            .position(|&x| !x.is_ascii_whitespace())
+            .char_indices()
+            .find(|&(_, x)| !is_tag_whitespace(x))
+            .map(|(offset, _)| offset)
         {
             Some(0) => {}
             None => {
@@ -939,6 +939,13 @@ pub fn tokenize(
     std::iter::from_fn(move || tokenizer.next_token().transpose())
 }
 
+/// Whitespace between the tokens of a tag: what Jinja's `\s+` matches,
+/// which includes Unicode spaces such as U+00A0 NO-BREAK SPACE. Word
+/// processors put those in typed text, and Jinja accepts them.
+fn is_tag_whitespace(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -963,6 +970,37 @@ mod tests {
         assert_eq!(
             skip_basic_tag("  raw  +%}", "raw", "%}", false),
             Some((10, Whitespace::Preserve))
+        );
+    }
+
+    #[test]
+    fn unicode_spaces_separate_tokens_inside_tags() {
+        // Jinja's lexer skips `\s+`, which matches U+00A0 and the other
+        // Unicode spaces; text outside tags and string contents keep them.
+        let source = "a\u{a0}{%-\u{a0}if\u{a0}x\u{2003}%}{{\u{a0}'\u{a0}'\u{3000}}}{%\u{a0}endif\u{a0}%}";
+        let tokens: Vec<Token> = tokenize(source, false, Default::default(), Default::default())
+            .map(|token| token.unwrap().0)
+            .collect();
+        assert_eq!(
+            format!("{tokens:?}"),
+            format!("{:?}", [
+                // `{%-` strips the space before it, as Python's rstrip does.
+                Token::TemplateData("a"),
+                Token::BlockStart,
+                Token::Ident("if"),
+                Token::Ident("x"),
+                Token::BlockEnd,
+                Token::VariableStart,
+                Token::Str("\u{a0}"),
+                Token::VariableEnd,
+                Token::BlockStart,
+                Token::Ident("endif"),
+                Token::BlockEnd,
+            ])
+        );
+        assert_eq!(
+            skip_basic_tag("\u{a0}raw\u{a0}%}", "raw", "%}", false),
+            Some(("\u{a0}raw\u{a0}%}".len(), Whitespace::Default))
         );
     }
 
