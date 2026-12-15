@@ -754,3 +754,14 @@ Jinja semantics found by the language partition probes (tests in
 - `~` (`ops::string_concat`) sizes its result from the operands that are
   strings before writing them, instead of growing the buffer while
   formatting. The text is the same.
+
+# Unicode spaces inside tags
+
+Between the tokens of a tag, the lexer skips what Jinja's `\s+` matches:
+Unicode whitespace such as U+00A0 NO-BREAK SPACE, U+2003 and U+3000, and
+U+001C to U+001F, instead of ASCII whitespace only. Word processors type
+no-break spaces into tags, and Jinja accepts them; MiniJinja reported an
+unexpected character. Template data and string literals keep the characters
+as written. `skip_basic_tag`, which finds `raw` and its end tag, follows the
+same rule. A test in `compiler/lexer.rs` pins the tokens of a tag written with
+these spaces.
