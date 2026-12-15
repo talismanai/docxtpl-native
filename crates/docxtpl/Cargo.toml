@@ -15,6 +15,7 @@ description = "One dependency for a DOCX template pipeline: the engine and MiniJ
 docxtplrs = { path = "../../vendor/docxtplrs", default-features = false }
 minijinja = { version = "2.19", features = ["loader", "unicode", "json", "preserve_order"] }
 
+docxtpl-check = { path = "../docxtpl-check", optional = true }
 docxtpl-core = { path = "../docxtpl-core", optional = true }
 docxtpl-diff = { path = "../docxtpl-diff", optional = true }
 docxtpl-markers = { path = "../docxtpl-markers", optional = true }
@@ -36,6 +37,8 @@ markers = ["dep:docxtpl-markers", "pycompat"]
 pdf = ["dep:docxtpl-pdf"]
 # Comparing two versions of a template.
 diff = ["dep:docxtpl-diff"]
+# Checking a template's Jinja and the text of the documents it renders.
+check = ["dep:docxtpl-check"]
 # Inferring the shape of the data a template reads. Turns on MiniJinja's
 # unstable parser access, which is why `browser` does not include it.
 schema = ["dep:docxtpl-schema"]

@@ -327,6 +327,39 @@ is Rust only, builds for `wasm32-unknown-unknown` and is checked by
   template is read; the real data can differ, and the result is a starting
   point for a sample, not a validation schema.
 
+## Template and document checks
+
+`crates/docxtpl-check` checks a rendered document's text and a template's
+Jinja. It is Rust only, builds for `wasm32-unknown-unknown` and is checked by
+`scripts/check_engine_boundary.sh`.
+
+- **Tests.** `cargo test -p docxtpl-check` builds synthetic documents and
+  pins each check, what it leaves alone (an ellipsis, `(a)`, list markers such
+  as `a)`, two empty paragraphs, superscript runs, a plural or a numbered
+  name), the paragraph index of text boxes and the bookmarks `place_markers`
+  adds.
+- **What it reads.** The body, headers, footers, footnotes and endnotes.
+  Comments are not read. Headings are paragraphs with an outline level (direct
+  or from the style) or a style named `heading 1` to `heading 9`, plus the
+  style name prefixes a caller gives; numbered headings are headings, not list
+  items.
+- **Decisions.** A run of empty paragraphs is reported from three
+  (`Options::empty_paragraphs`). Parentheses and quotation marks pair up to the
+  next heading, since quotations span paragraphs. A font or size change counts
+  only stretches with three letters or digits or more, and skips superscript
+  and subscript. List punctuation is checked only in a list where some item at
+  that level ends with `;`; an item ending with `:` before deeper items is an
+  introduction. Two names are similar when they are one edit apart (two from
+  twelve characters), not when they differ in digits, by a plural or gender
+  ending, or in a whole short word.
+- **Known limits.** The text checks report one finding per check and paragraph, at the first match.
+  A heading followed only by a table or a picture counts as having content.
+  `number-filter-on-text` needs the data and follows only `{% for x in path %}`
+  loops. `similar-names` reads what `undeclared_variables` reads (body,
+  headers, footers) and needs a template that compiles. Text the template
+  writes in a different run structure than the rendered document is compared
+  by excerpt, so a finding next to a value is never `in_template`.
+
 ## Template comparison
 
 `crates/docxtpl-diff` compares two DOCX packages. It is Rust only, builds for
