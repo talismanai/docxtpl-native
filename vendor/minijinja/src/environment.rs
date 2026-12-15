@@ -1994,6 +1994,16 @@ impl<'source> Environment<'source> {
         self.tests.get(name)
     }
 
+    /// The names of the filters, for suggestions.
+    pub(crate) fn filter_names(&self) -> impl Iterator<Item = &str> {
+        self.filters.keys().map(|name| name.as_ref())
+    }
+
+    /// The names of the tests, for suggestions.
+    pub(crate) fn test_names(&self) -> impl Iterator<Item = &str> {
+        self.tests.keys().map(|name| name.as_ref())
+    }
+
     pub(crate) fn initial_auto_escape(&self, name: &str) -> AutoEscape {
         (self.templates.template_config.default_auto_escape)(name)
     }

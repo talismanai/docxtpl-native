@@ -502,7 +502,7 @@ pub fn contains(container: &Value, value: &Value) -> Result<Value, Error> {
     } else {
         return Err(Error::new(
             ErrorKind::InvalidOperation,
-            "cannot perform a containment check on this value",
+            format!("cannot perform a containment check on {}", container.kind()),
         ));
     };
     Ok(Value::from(rv))
