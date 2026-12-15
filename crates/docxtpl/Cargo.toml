@@ -19,6 +19,7 @@ docxtpl-core = { path = "../docxtpl-core", optional = true }
 docxtpl-markers = { path = "../docxtpl-markers", optional = true }
 docxtpl-pdf = { path = "../docxtpl-pdf", optional = true }
 docxtpl-pycompat = { path = "../docxtpl-pycompat", optional = true }
+docxtpl-schema = { path = "../docxtpl-schema", optional = true }
 docxtpl-wasm = { path = "../docxtpl-wasm", optional = true }
 
 [features]
@@ -32,6 +33,9 @@ markers = ["dep:docxtpl-markers", "pycompat"]
 # DOCX to PDF with host-supplied fonts. Needs a newer compiler than the
 # engine's own minimum (see docxtpl-pdf).
 pdf = ["dep:docxtpl-pdf"]
+# Inferring the shape of the data a template reads. Turns on MiniJinja's
+# unstable parser access, which is why `browser` does not include it.
+schema = ["dep:docxtpl-schema"]
 # The host core, which calls libxml2: not for wasm32.
 host-core = ["dep:docxtpl-core"]
 # Everything a browser pipeline uses.

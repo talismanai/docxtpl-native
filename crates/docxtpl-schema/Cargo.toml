@@ -1,0 +1,15 @@
+[package]
+name = "docxtpl-schema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Infer the shape of the data a DOCX template reads: objects, lists, maps, text, numbers and flags, from how its Jinja uses each value"
+
+[dependencies]
+docxtplrs = { path = "../../vendor/docxtplrs", default-features = false }
+minijinja = { version = "2.19", features = ["unstable_machinery", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

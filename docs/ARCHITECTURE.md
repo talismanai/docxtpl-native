@@ -5,7 +5,7 @@ on the ones above it in this list.
 
 | Layer | Where | May use |
 | --- | --- | --- |
-| Engine | `crates/docxtpl`, `crates/docxtpl-wasm`, `crates/docxtpl-pycompat`, `crates/docxtpl-markers`, `crates/docxtpl-pdf`, `vendor/docxtplrs`, `vendor/minijinja`, `vendor/zlib-rs` | Rust only. No Python, no C. Builds for `wasm32-unknown-unknown` |
+| Engine | `crates/docxtpl`, `crates/docxtpl-wasm`, `crates/docxtpl-pycompat`, `crates/docxtpl-markers`, `crates/docxtpl-pdf`, `crates/docxtpl-schema`, `vendor/docxtplrs`, `vendor/minijinja`, `vendor/zlib-rs` | Rust only. No Python, no C. Builds for `wasm32-unknown-unknown` |
 | Host core | `crates/docxtpl-core` | Rust and C libraries called directly from Rust (libxml2). No Python |
 | Python binding | `bindings/python` (PyO3 crate), `python/docxtpl_native` | Everything above, plus CPython |
 | Laboratory | `python/paritylab`, `tests/`, `scripts/`, `compatibility/` | The binding and the pinned Python reference |
@@ -99,6 +99,25 @@ way Python code does: an XML tree with lxml semantics (`dom`), python-docx
 relationships (`rels`), pictures as Pillow reads and rotates them (`images`),
 Python `str`/`repr` (`pyvalue`) and `re` replacement templates (`re`). The
 engine does not depend on it.
+
+## Template schema inference
+
+`crates/docxtpl-schema` infers the data a template reads without rendering it.
+It takes the source `TplCore::analysis_source` returns (the patched body,
+headers and footers with the render-time rewrites, the text
+`undeclared_variables` analyzes), parses it with MiniJinja's parser
+(`unstable_machinery`) and walks the syntax tree once. Each expression
+evaluates to an abstract value: a path into the context (`client.items[]`), a
+sequence of the values at a path, key-value pairs, a literal, or nothing
+known. Each use of a path adds evidence to the shape at that path (printed,
+text, number, flag, object, list, map, condition, transformed), and the shape
+resolves to one kind when the result is read. Scopes map local names to the
+paths they stand for; a macro call walks the macro's body again with its
+arguments bound, once per call and never recursively. The engine's
+`undeclared_variables` decides which top-level names come from the context.
+The facade exposes it as `docxtpl::schema` behind the `schema` feature, which
+`browser` does not include because it turns on MiniJinja's unstable parser
+access; the Python binding as `docxtpl_native.schema`.
 
 ## The host core
 

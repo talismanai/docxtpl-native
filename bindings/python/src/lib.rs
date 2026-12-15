@@ -1440,6 +1440,7 @@ mod replacements;
 mod document_api;
 mod exposed_save;
 mod analysis_api;
+mod schema_binding;
 mod pyglobals;
 mod value_binding;
 mod read_binding;
@@ -1572,6 +1573,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         }
     }
     module.add_function(wrap_pyfunction!(process_docx, module)?)?;
+    module.add_function(wrap_pyfunction!(schema_binding::infer_template_schema, module)?)?;
     module.add_function(wrap_pyfunction!(process_python_docx, module)?)?;
     module.add_function(wrap_pyfunction!(zip_metadata::refresh_timestamps, module)?)?;
     module.add_class::<python_session::PythonRenderSession>()?;

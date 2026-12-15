@@ -323,6 +323,16 @@ condition their regular expressions require; the previous gate (`{%` and the
 letters anywhere) let the passes scan nearly every part for nothing. The
 output does not change.
 
+# Analysis source
+
+`TplCore::analysis_source` returns the Jinja source that
+`undeclared_variables(_, true)` parses: the patched body, headers and footers
+with the trans, boolean-comparison, engine-feature and mutable-list rewrites
+applied. Tools that walk the template's syntax tree, such as the schema
+inference in `crates/docxtpl-schema`, start from the same text as the
+analyzer. `undeclared_variables` builds its source with the same two helpers,
+and a test in `template.rs` pins that both read the same text.
+
 # quick-xml 0.42
 
 The manifest requires quick-xml 0.42 instead of upstream's 0.36, for

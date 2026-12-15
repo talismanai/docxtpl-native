@@ -128,7 +128,7 @@
   "local_changes": {
     "src/inline_image.rs": "0e1e62c08db9aea0ec5cb400837fcf3b80382719",
     "src/subdoc.rs": "bbd88266268efe834328e6824a997f41c09a9309",
-    "src/template.rs": "e54b53c2738f51680772fbb8c73b5c44c89b018b",
+    "src/template.rs": "cbe7f6b4929cfed0713993dfc08c982f3e84e0a3",
     "src/pybridge.rs": "62ddd1d7b00bb8d36f4a72fad9b5eb1640c5175c",
     "src/richtext.rs": "a171dcb56ddcebce2f5411244e9cd674f3ecb166",
     "src/package.rs": "0482e07364f485dc6157bc7a4f7949dbed10a086",

@@ -7,7 +7,7 @@ coding agents. This page shows how to build, test and release.
 
 | Path | Contents |
 | --- | --- |
-| `crates/` | The engine (`docxtpl-wasm`, `docxtpl-pycompat`, `docxtpl-markers`, `docxtpl-pdf`), the `docxtpl` facade over them, and the host core (`docxtpl-core`) |
+| `crates/` | The engine (`docxtpl-wasm`, `docxtpl-pycompat`, `docxtpl-markers`, `docxtpl-pdf`, `docxtpl-schema`), the `docxtpl` facade over them, and the host core (`docxtpl-core`) |
 | `js/` | `@docxtpl/wasm`, the host side of the WebAssembly ABI |
 | `vendor/` | Audited forks: `docxtplrs`, `minijinja`, `zlib-rs` |
 | `bindings/python` | The PyO3 extension crate |
@@ -28,6 +28,7 @@ compiler, because the PDF converter it wraps uses newer language features.
 ```bash
 cargo test --release --locked                              # engine and host core
 cargo test -p docxtpl-markers -p docxtpl-pdf --release --locked
+cargo run --release --locked -p docxtpl-schema --example infer -- template.docx     # data a template reads
 cargo test -p docxtplrs --lib --release --locked           # DOCX fork
 cargo test -p minijinja --lib --all-features --release --locked
 cargo clippy --release --locked --all-targets
