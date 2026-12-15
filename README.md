@@ -9,6 +9,35 @@ every output with docxtpl itself.
 **Status: experimental.** Read [Status and limits](#status-and-limits) before
 you depend on it.
 
+## Comparing template versions
+
+`docxtpl-diff` compares two versions of a DOCX template and reports only what
+changed, as a changeset: each change has a stable id taken from Word's own
+paragraph and comment identities, a class (`text`, `logic`, `format`,
+`structure`, `comment`, `property`), the exact axis (a word, whitespace, a
+Jinja condition, bold, a footnote, a link target, a comment anchor...), a
+severity (`substantive`, `cosmetic`, `metadata`) and an action. Jinja tags are
+compared as tags, so editing a condition reads as "Condition changed", and the
+variables a version adds or drops are listed. Package parts that differ
+without being compared are reported, never passed over. The result comes as
+JSON, compact text, an HTML view with the changes marked in place, or a marked
+DOCX: the later version with added text on green, removed text in red struck
+through and moved text in amber, ready to open in Word or convert to PDF.
+
+```python
+from docxtpl_native.diff import compare_documents
+
+result = compare_documents("v1.docx", "v2.docx")
+for change in result.changes:
+    print(change["id"], change["label"], change["detail"])
+open("changes.docx", "wb").write(result.redline())
+```
+
+From Rust, `docxtpl::diff::compare` (feature `diff`, part of `browser`); from
+the command line, `cargo run --release -p docxtpl-diff --example compare --
+v1.docx v2.docx`. The limits
+are in [docs/STATUS.md](docs/STATUS.md#template-comparison).
+
 ## Inferring the data a template reads
 
 `docxtpl-schema` walks a template's Jinja and infers the shape of the context
@@ -186,6 +215,7 @@ that check them.
    |  docxtpl-pycompat  lxml, python-docx and Pillow behaviours for pipelines
    |  docxtpl-markers   link a rendered document back to its template
    |  docxtpl-pdf       DOCX to PDF, fonts supplied by the host
+   |  docxtpl-diff      compare two versions of a template
    |  docxtpl-schema    infer the data a template reads
    |  docxtplrs (fork)  DOCX package, tag patching, composition
    |  minijinja (fork) + rsyi/jinja      template VM with Jinja2 semantics

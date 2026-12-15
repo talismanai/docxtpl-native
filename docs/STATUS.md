@@ -326,3 +326,45 @@ is Rust only, builds for `wasm32-unknown-unknown` and is checked by
   methods, pictures and rich text are reported as text or objects. Only the
   template is read; the real data can differ, and the result is a starting
   point for a sample, not a validation schema.
+
+## Template comparison
+
+`crates/docxtpl-diff` compares two DOCX packages. It is Rust only, builds for
+`wasm32-unknown-unknown` and is checked by `scripts/check_engine_boundary.sh`.
+
+- **Tests.** `cargo test -p docxtpl-diff` builds synthetic documents and pins
+  the classification of each kind of change, that Word's save noise (rsid,
+  proofing marks, split runs, `_GoBack`) gives no change, that every quote is
+  copied from one of the documents, and that two runs give the same JSON.
+  `tests/test_document_diff.py` covers the Python binding, including a
+  `comment_identity` callback that raises.
+- **What it reads.** Every element lands in a field of the model, in a closed
+  list of noise, or in a canonical form compared as is, so a property the
+  model does not name still shows under its XML name. A part that differs and
+  was not read is reported as "File part changed"; metadata parts that Word
+  rewrites on every save are listed in `stats.ignored_parts` instead.
+- **Tracked changes** are read as accepted; the stats say when a file holds
+  them.
+- **Marked DOCX** (`redline`). Body paragraphs only: changes in headers,
+  footers, notes and text boxes, formatting-only changes and comment changes
+  are not marked. Marks are run shading (`w:shd`) and strikethrough, not
+  tracked changes. Removed paragraphs are rebuilt from the earlier version's
+  text and run formatting without pictures, notes or list numbers, and a
+  removed table comes back as paragraphs. The test pins the marks, that a
+  picture stays in place and that the result is a package the comparison
+  reads again. The PDF converter can fail on documents it cannot lay out;
+  the marked DOCX does not depend on it.
+- **Decisions.** The paragraph, sentence, tag and comment heuristics use fixed
+  thresholds (paragraph pairing at 0.50, moved paragraphs at 0.85, moved
+  sentences at 0.90 with at least 4 words and 25 characters, comments at
+  0.80). Between versions with many unmatched paragraphs the expensive
+  comparisons are limited to candidates that share rare words. Formatting
+  axes are listed alphabetically; the first one is the change's subclass.
+- **Known limits.** The heuristics can name a change in a surprising way: an
+  inserted paragraph next to edited ones can turn the alignment into a moved
+  paragraph or a "sentence moved" within the same paragraph. Whole-document
+  layout (pagination, rendering of fields and pictures) is not compared, only
+  the XML that produces it. The HTML view reproduces reading formatting, not
+  pages. Labels are English only; ids, classes and axes are stable codes for
+  callers that translate them. Performance has not been measured with a
+  recorded workload.

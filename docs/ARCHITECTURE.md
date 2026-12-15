@@ -5,7 +5,7 @@ on the ones above it in this list.
 
 | Layer | Where | May use |
 | --- | --- | --- |
-| Engine | `crates/docxtpl`, `crates/docxtpl-wasm`, `crates/docxtpl-pycompat`, `crates/docxtpl-markers`, `crates/docxtpl-pdf`, `crates/docxtpl-schema`, `vendor/docxtplrs`, `vendor/minijinja`, `vendor/zlib-rs` | Rust only. No Python, no C. Builds for `wasm32-unknown-unknown` |
+| Engine | `crates/docxtpl`, `crates/docxtpl-wasm`, `crates/docxtpl-pycompat`, `crates/docxtpl-markers`, `crates/docxtpl-pdf`, `crates/docxtpl-diff`, `crates/docxtpl-schema`, `vendor/docxtplrs`, `vendor/minijinja`, `vendor/zlib-rs` | Rust only. No Python, no C. Builds for `wasm32-unknown-unknown` |
 | Host core | `crates/docxtpl-core` | Rust and C libraries called directly from Rust (libxml2). No Python |
 | Python binding | `bindings/python` (PyO3 crate), `python/docxtpl_native` | Everything above, plus CPython |
 | Laboratory | `python/paritylab`, `tests/`, `scripts/`, `compatibility/` | The binding and the pinned Python reference |
@@ -99,6 +99,39 @@ way Python code does: an XML tree with lxml semantics (`dom`), python-docx
 relationships (`rels`), pictures as Pillow reads and rotates them (`images`),
 Python `str`/`repr` (`pyvalue`) and `re` replacement templates (`re`). The
 engine does not depend on it.
+
+## Template comparison
+
+`crates/docxtpl-diff` compares two DOCX packages; it renders nothing and does
+not depend on the render path. It reads each package with `docxtplrs::package`
+and roxmltree into a model of paragraphs (runs, formatting, pictures, notes,
+links, fields, text boxes, content controls), comments with their anchors,
+tables, headers and footers, page setup, styles, lists, theme, settings,
+custom properties and the fingerprint of every part. Then:
+
+1. `align` pairs paragraphs by normalized text, pairs similar paragraphs
+   inside replaced regions, and detects moved paragraphs; `moves` detects
+   whole sentences that moved; `comments` matches comments by `durableId`,
+   then by content and anchor. All of them use one Ratcliff/Obershelp matcher
+   (`seqmatch`, difflib's algorithm without junk heuristics), and `shortlist`
+   bounds the expensive comparisons between distant versions.
+2. `inline` diffs words, with each Jinja tag as one token and a finer diff
+   inside a tag that was edited; `jinja` holds the tag grammar and the
+   integrity scan; `outside` compares everything that is not paragraph text.
+3. `changeset` names and classifies each difference, and checks at the end
+   that every paragraph that differs is covered by some change ("Unclassified
+   difference" otherwise). `render` (HTML) and `compact` (text) read the
+   changeset; `redline` writes the later version's main part again with the
+   same segments as the HTML view, splitting the runs where a change starts
+   and ends and keeping every non-text child of a run in place. The parser
+   records, for each body paragraph, the byte range of its `w:p` and of each
+   text-bearing run child, so the rewrite works on the original XML.
+
+Conventions of one application stay with the caller, through `Options`: the
+abbreviations that do not end a sentence, the style names that mark headings,
+custom properties to leave out, and a callback that gives a comment an
+identity from its text. The Python binding exposes it as
+`docxtpl_native.diff`; the facade as `docxtpl::diff`.
 
 ## Template schema inference
 

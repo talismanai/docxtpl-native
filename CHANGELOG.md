@@ -12,6 +12,12 @@ write it for someone deciding whether to upgrade.
 
 ### Added
 
+- `docxtpl-diff`: compares two versions of a DOCX template and returns a
+  changeset with stable ids, classes, axes and severities, the Jinja
+  inventory of both versions, an HTML view, a compact text form and a marked
+  DOCX of the later version. In Rust
+  as `docxtpl::diff` (feature `diff`, included in `browser`), in Python as
+  `docxtpl_native.diff.compare_documents`.
 - `docxtpl-schema`: infers the shape of the data a template reads (objects,
   lists, maps, text with its expected values, numbers and flags) as a JSON
   Schema, a sample context and a list of fields. In Rust as
