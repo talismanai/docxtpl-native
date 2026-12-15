@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "docxtpl-check",
  "docxtpl-core",
@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-check"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "docxtpl-pycompat",
  "docxtplrs",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "docxtplrs",
@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-diff"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "docxtplrs",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-markers"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "docxtpl-pycompat",
  "docxtplrs",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-native"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "corosensei",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-pdf"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "docxide-pdf",
  "docxtplrs",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-pycompat"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "image",
  "png",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-schema"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "docxtplrs",
  "minijinja",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "docxtpl-wasm"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "docxtplrs",
  "fancy-regex",
