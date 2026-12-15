@@ -126,6 +126,34 @@ returns a `TemplateSchema`. It is not part of docxtpl's API.
 
 A template whose Jinja does not parse raises `ValueError`.
 
+### Comparing versions: `docxtpl_native.diff`
+
+`compare_documents(before, after, *, names=None, sentence_abbreviations=None,
+heading_style_prefixes=("heading",), ignored_properties=(),
+comment_identity=None)` compares two DOCX packages (paths, bytes or binary
+files) and returns a `Comparison`. It is not part of docxtpl's API.
+
+- `changes`: the changes in document order, as dictionaries with `id`,
+  `class`, `subclass`, `axes`, `severity`, `action`, `label`, `detail`
+  (tool vocabulary), `quote` (text copied from the document), `where`
+  (`side`, `block`, `para_id`, `number`, `label`, `section`, `in_table`),
+  `target` (the node in the HTML view), and when they apply `before`,
+  `after`, `author`, `date`, `comment`, `paragraphs` and `move`.
+- `counts`, `stats` and `inventory` (Jinja variables added and removed, tag
+  counts, integrity problems with `new` false when the earlier version
+  already had them); `change(id)`, `to_dict()`.
+- `redline()`: the later version as DOCX bytes with the changes marked in
+  place (added text on green, removed text in red struck through, moved text
+  in amber); `text()`: compact text; `html(view)`: the document view as an HTML
+  fragment, `view` being `"unified"` or `"side"`; `page(view)`: a
+  self-contained HTML page; `comment_tree(view)`; `media(side, part)`.
+
+`comment_identity` receives a comment's text and may return its identity:
+comments with the same identity are matched even when the rest of their text
+changed. An exception it raises propagates from `compare_documents`. Input
+that is not a DOCX package, or whose main part has no `w:body`, raises
+`ValueError`.
+
 ### Other names
 
 - `UnsupportedFeature` (a `NotImplementedError`): a feature the engine does

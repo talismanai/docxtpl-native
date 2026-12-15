@@ -337,6 +337,7 @@ name = "docxtpl"
 version = "0.5.0"
 dependencies = [
  "docxtpl-core",
+ "docxtpl-diff",
  "docxtpl-markers",
  "docxtpl-pdf",
  "docxtpl-pycompat",
@@ -364,6 +365,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "docxtpl-diff"
+version = "0.5.0"
+dependencies = [
+ "base64",
+ "docxtplrs",
+ "regex",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "docxtpl-markers"
 version = "0.5.0"
 dependencies = [
@@ -380,6 +394,7 @@ dependencies = [
  "base64",
  "corosensei",
  "docxtpl-core",
+ "docxtpl-diff",
  "docxtpl-schema",
  "docxtplrs",
  "jinja",
@@ -1429,6 +1444,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1463,6 +1484,15 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"
