@@ -49,6 +49,10 @@ write it for someone deciding whether to upgrade.
 
 ### Fixed
 
+- PDF conversion of a document with comments no longer panics when a comment
+  holds a word wider than its balloon with a multi-byte character such as
+  `É`: the converter moves to docxide-pdf `v0.23.0-talisman.2`, which wraps
+  the balloon between whole characters.
 - Unicode spaces inside a tag, such as the no-break space word processors
   type (U+00A0 between `{%` and `if`), separate tokens as in Jinja instead of failing
   with "unexpected character". Template text and string literals keep them.
