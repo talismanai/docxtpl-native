@@ -1353,6 +1353,33 @@ where
     }
 }
 
+/// ` (did you mean `x`?)` for the closest known name, or nothing.
+fn did_you_mean<'n>(name: &str, known: impl Iterator<Item = &'n str>) -> String {
+    crate::compiler::parser::suggest(name, known)
+        .map(|close| format!(" (did you mean `{close}`?)"))
+        .unwrap_or_default()
+}
+
+/// A filter called with the wrong arguments names the filter.
+fn filter_arguments(err: Error, name: &str) -> Error {
+    match err.kind() {
+        ErrorKind::MissingArgument | ErrorKind::TooManyArguments if err.detail().is_none() => {
+            let what = if err.kind() == ErrorKind::MissingArgument { "is missing an argument" } else { "got too many arguments" };
+            Error::new(err.kind(), format!("filter `{name}` {what}"))
+        }
+        _ => err,
+    }
+}
+
+/// An attribute read of an undefined value names the attribute.
+fn undefined_attribute(err: Error, name: &str) -> Error {
+    if err.kind() == ErrorKind::UndefinedError && err.detail().is_none() {
+        Error::new(ErrorKind::UndefinedError, format!("cannot read `{name}` of an undefined value"))
+    } else {
+        err
+    }
+}
+
 fn normalize_filter_test_name(name: &str) -> Cow<'_, str> {
     if name.as_bytes().iter().any(|b| b.is_ascii_whitespace()) {
         let mut normalized = String::with_capacity(name.len());
@@ -1806,7 +1833,7 @@ impl<'env> Vm<'env> {
                         }),
                         Ok(None) => match crate::vm::state::with_host_state(state, || a.get_attribute_fast(name)) {
                             Some(value) => Ok(value),
-                            None => undefined_behavior.handle_undefined(a.is_undefined()),
+                            None => undefined_behavior.handle_undefined(a.is_undefined()).map_err(|err| undefined_attribute(err, name)),
                         },
                         Err(error) => Err(error),
                     };
@@ -1839,7 +1866,7 @@ impl<'env> Vm<'env> {
                     // special case.
                     let value = match crate::vm::state::with_host_state(state, || a.get_attribute_fast(name)) {
                         Some(value) => assert_valid!(value),
-                        None => ctx_ok!(undefined_behavior.handle_undefined(a.is_undefined())),
+                        None => ctx_ok!(undefined_behavior.handle_undefined(a.is_undefined()).map_err(|err| undefined_attribute(err, name))),
                     };
                     stack.push(ctx_ok!(self.env.runtime_await(state, value)));
                 }
@@ -2313,14 +2340,16 @@ impl<'env> Vm<'env> {
                             state.env().get_filter(normalized_name.as_ref())
                         })
                         .ok_or_else(|| {
+                            let name = normalized_name.as_ref();
                             Error::new(
                                 ErrorKind::UnknownFilter,
-                                format!("filter {} is unknown", normalized_name.as_ref()),
+                                format!("filter {name} is unknown{}", did_you_mean(name, state.env().filter_names())),
                             )
                         }));
                     let args = stack.get_call_args(*arg_count);
                     let arg_count = args.len();
-                    a = ctx_ok!(self.env.runtime_await(state, ctx_ok!(filter.call(state, args))));
+                    let called = filter.call(state, args).map_err(|err| filter_arguments(err, normalized_name.as_ref()));
+                    a = ctx_ok!(self.env.runtime_await(state, ctx_ok!(called)));
                     stack.drop_top(arg_count);
                     stack.push(a);
                 }
@@ -2330,9 +2359,10 @@ impl<'env> Vm<'env> {
                         state.env().get_test(normalized_name.as_ref())
                     })
                     .ok_or_else(|| {
+                        let name = normalized_name.as_ref();
                         Error::new(
                             ErrorKind::UnknownTest,
-                            format!("test {} is unknown", normalized_name.as_ref()),
+                            format!("test {name} is unknown{}", did_you_mean(name, state.env().test_names())),
                         )
                     }));
                     let args = stack.get_call_args(*arg_count);
@@ -3888,6 +3918,20 @@ mod jinja_partition_tests {
 
     fn render(env: &Environment, source: &str, ctx: Value) -> Result<String, Error> {
         env.template_from_str(source)?.render(ctx)
+    }
+
+    #[test]
+    fn runtime_errors_name_what_went_wrong() {
+        let env = Environment::new();
+        let detail = |source: &str| render(&env, source, context!(x => 5)).unwrap_err().detail().map(str::to_owned);
+        assert_eq!(detail("{{ x|lenght }}").as_deref(), Some("filter lenght is unknown (did you mean `length`?)"));
+        assert_eq!(detail("{{ x|frobnicate }}").as_deref(), Some("filter frobnicate is unknown"));
+        assert_eq!(detail("{{ x is nmber }}").as_deref(), Some("test nmber is unknown (did you mean `number`?)"));
+        assert_eq!(detail("{{ missing.a }}").as_deref(), Some("cannot read `a` of an undefined value"));
+        assert_eq!(detail("{{ 'a' in none }}").as_deref(), Some("cannot perform a containment check on none"));
+        assert_eq!(detail("{{ x|replace('a') }}").as_deref(), Some("filter `replace` is missing an argument"));
+        assert_eq!(detail("{% macro m(a) %}{% endmacro %}{{ m(1, 2) }}").as_deref(), Some("macro `m` takes 1 argument, got 2"));
+        assert_eq!(render(&env, "{{ x|replace('a') }}", context!(x => 5)).unwrap_err().kind(), ErrorKind::MissingArgument);
     }
 
     #[test]

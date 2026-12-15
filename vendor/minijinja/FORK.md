@@ -765,3 +765,26 @@ unexpected character. Template data and string literals keep the characters
 as written. `skip_basic_tag`, which finds `raw` and its end tag, follows the
 same rule. A test in `compiler/lexer.rs` pins the tokens of a tag written with
 these spaces.
+
+# Error messages that name the problem
+
+Errors that template authors hit most say what to do (tests in
+`compiler/parser.rs`, module `error_messages`, and `vm/mod.rs`,
+`runtime_errors_name_what_went_wrong`). The error kinds are unchanged.
+- The parser keeps the blocks it is inside. Input that ends in a block says
+  which end tag closes it and where the block starts ("unexpected end of
+  input, expected `endif` to close the `if` block from line 3"); an end tag
+  or `else`/`elif` of another block names the open one; one with no block
+  open says so; `elif` or a second `else` after `else` says it comes after
+  `else`.
+- An unknown statement suggests the closest known one, one or two edits away
+  ("unknown statement `endfi` (did you mean `endif`?)"), as do unknown
+  filters and tests among the environment's filters and tests.
+- `{% else if %}` asks for `elif`; `=` where an expression ends asks for
+  `==`, and `==` in `set` for `=`. A token where an expression should start
+  says that an expression was expected (`f(, 1)`, `{{ }}`).
+- A comment or raw block that never ends names its closing delimiter.
+- An attribute read of an undefined value names the attribute; a
+  containment check on a value that cannot contain names the value's kind;
+  a filter called with a missing or an extra argument names the filter; a
+  macro called with too many arguments names the macro and both counts.

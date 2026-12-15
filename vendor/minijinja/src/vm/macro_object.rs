@@ -118,7 +118,16 @@ impl Object for Macro {
         };
 
         if args.len() > self.arg_spec.len() && !self.capture_varargs {
-            return Err(Error::from(ErrorKind::TooManyArguments));
+            let expected = self.arg_spec.len();
+            return Err(Error::new(
+                ErrorKind::TooManyArguments,
+                format!(
+                    "macro `{}` takes {expected} argument{}, got {}",
+                    self.name,
+                    if expected == 1 { "" } else { "s" },
+                    args.len()
+                ),
+            ));
         }
 
         let mut kwargs_used = BTreeSet::new();
